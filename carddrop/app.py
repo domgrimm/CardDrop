@@ -237,6 +237,33 @@ class App:
             return
         loop.create_task(run())
 
+    def paste_into(self, screen: Screen, insert) -> None:
+        """Read the shared clipboard and hand the text to ``screen``.
+
+        The read leaves the process like the write does, so it runs off the
+        loop, and the screen is checked again on the way back in case it was
+        left in the meantime.
+        """
+
+        def deliver(text: Optional[str], message: str) -> None:
+            if text is None:
+                self.toast(message, "info")
+                return
+            if screen is not self.screen and screen is not self.modal:
+                return
+            insert(text.replace("\r\n", "\n").replace("\r", "\n"))
+            self.dirty = True
+
+        loop = self._loop
+        if loop is None:
+            deliver(*clipboard.paste())
+            return
+
+        async def run() -> None:
+            deliver(*await asyncio.to_thread(clipboard.paste))
+
+        loop.create_task(run())
+
     def push(self, screen: Screen) -> None:
         self.stack.append(self.screen)
         self.screen = screen

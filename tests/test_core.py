@@ -420,6 +420,47 @@ def test_clipboard_builds_a_set_call() -> None:
     )
 
 
+def test_clipboard_reads_either_tool() -> None:
+    from carddrop import clipboard
+
+    assert clipboard.parse_bytes("busctl", '{"type":"ay","data":[[104,105]]}') == b"hi"
+    assert clipboard.parse_bytes(
+        "dbus-send", "method return time=1 ...\n  array of bytes [\n   104 105\n  ]\n"
+    ) == b"hi"
+    assert clipboard.parse_bytes("busctl", "") is None
+    assert clipboard.parse_bytes("busctl", "not json") is None
+    assert clipboard.parse_bytes("dbus-send", "no array here") is None
+
+
+def test_ctrl_v_pastes_instead_of_typing_v() -> None:
+    """Ctrl+V still carries char "v", so it must be taken before insertion."""
+    from carddrop.app import App
+    from carddrop.config import Config
+    from carddrop.screens import EditScreen
+
+    app = App(Config(), headless=True, no_input=True)
+    pasted = []
+    app.paste_into = lambda screen, insert: pasted.append(insert)
+
+    field = EditScreen(app, "PairDrop server", "", lambda v: None)
+    app.screen = field
+    app.handle_key(KeyEvent(code=47, name="v", char="v", ctrl=True))
+    assert pasted and field.text == ""
+
+    app.handle_key(KeyEvent(code=47, name="v", char="v"))
+    assert field.text == "v"
+
+    # What arrives is one line, trimmed to the field, digits only where the
+    # field is.
+    field.text, field.cursor = "", 0
+    field._insert("https://pairdrop.net\nand more")
+    assert field.text == "https://pairdrop.net"
+
+    code = EditScreen(app, "Room code", "", lambda v: None, max_len=5, numeric=True)
+    code._insert("12ab34567")
+    assert code.text == "12345"
+
+
 def test_pixel_font_covers_what_the_ui_draws() -> None:
     """Every character any screen prints must have a glyph of its own."""
     from carddrop import font

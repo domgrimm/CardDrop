@@ -344,7 +344,7 @@ class HomeScreen(Screen):
         draw_footer(
             draw,
             [
-                ("↑↓", "choose"),
+                ("KJ", "choose"),
                 ("↵", ui.fit(f"Send to {name}", ui.FONTS.get(8, True), 120), "primary"),
                 ("T", "Message"),
             ],
@@ -617,7 +617,7 @@ class MenuScreen(Screen):
         draw_footer(
             draw,
             [
-                ("↑↓←→", "choose"),
+                ("KJHL", "choose"),
                 ("↵", ui.fit(items[self.sel][1], ui.FONTS.get(8, True), 120), "primary"),
             ],
             right=("Esc", "Back"),
@@ -752,7 +752,7 @@ class PeerMenuScreen(Screen):
         draw_footer(
             draw,
             [
-                ("↑↓", "choose"),
+                ("KJ", "choose"),
                 ("↵", ui.fit(rows[self.sel][1], ui.FONTS.get(8, True), 130), "primary"),
             ],
             right=("Esc", "Back"),
@@ -774,7 +774,9 @@ class TextScreen(Screen):
         self.scroll = 0
 
     def on_key(self, ev: KeyEvent) -> None:
-        if ev.name == "esc":
+        if ev.ctrl and (ev.char or "").lower() == "v":
+            self.app.paste_into(self, self._insert)
+        elif ev.name == "esc":
             self.app.pop()
         elif ev.name == "enter":
             if ev.shift:
@@ -800,7 +802,7 @@ class TextScreen(Screen):
             self._move_line(-1)
         elif ev.name == "down":
             self._move_line(1)
-        elif ev.char:
+        elif ev.char and not ev.ctrl:
             self._insert(ev.char)
 
     def _insert(self, text: str) -> None:
@@ -869,7 +871,7 @@ class TextScreen(Screen):
             y += 13
         draw_footer(
             draw,
-            [("↵", "Send", "primary"), ("⇧↵", "New line")],
+            [("↵", "Send", "primary"), ("^V", "Paste"), ("⇧↵", "New line")],
             right=("Esc", "Cancel"),
         )
 
@@ -1049,7 +1051,7 @@ class FileBrowserScreen(Screen):
             primary = ("↵", "Open folder", "primary")
         draw_footer(
             draw,
-            [("↑↓", "choose"), ("Space", "pick"), ("U", "up")],
+            [("KJ", "choose"), ("Space", "pick"), ("U", "up")],
             right=primary,
         )
 
@@ -1373,7 +1375,7 @@ class TransfersScreen(Screen):
             y = self.LIST_TOP + row * self.ROW_H
             self._draw_row(draw, transfer, y, self.scroll + row == self.sel)
 
-        items = [("↑↓", "choose")]
+        items = [("KJ", "choose")]
         if current.active and current.status != "waiting":
             items.append(("X", ui.fit(f"Stop {current.peer_name}", ui.FONTS.get(8, True), 120), "danger"))
         elif current.status == "waiting":
@@ -1552,7 +1554,7 @@ class ActivityScreen(Screen):
                 )
         draw_footer(
             draw,
-            [("↑↓", "choose"), ("↵", "Open", "primary"), ("C", "Copy")],
+            [("KJ", "choose"), ("↵", "Open", "primary"), ("C", "Copy")],
             right=("Esc", "Back"),
         )
 
@@ -1598,7 +1600,7 @@ class TextViewerScreen(Screen):
             )
         items = [("C", "Copy", "primary")]
         if len(self.lines) > 9:
-            items.insert(0, ("↑↓", "scroll"))
+            items.insert(0, ("KJ", "scroll"))
         draw_footer(draw, items, right=("Esc", "Back"))
 
 
@@ -1773,7 +1775,7 @@ class SettingsScreen(Screen):
         draw_footer(
             draw,
             [
-                ("↑↓", "choose"),
+                ("KJ", "choose"),
                 ("↵", ui.fit(rows[self.sel][5], ui.FONTS.get(8, True), 150), "primary"),
             ],
             right=("Esc", "Back"),
@@ -1885,7 +1887,7 @@ class PairScreen(Screen):
         )
         draw_footer(
             draw,
-            [("↑↓", "choose"), ("↵", "Select", "primary")],
+            [("KJ", "choose"), ("↵", "Select", "primary")],
             right=("Esc", "Back"),
         )
 
@@ -2010,7 +2012,7 @@ class RoomsScreen(Screen):
         )
         draw_footer(
             draw,
-            [("↑↓", "choose"), ("↵", "Select", "primary")],
+            [("KJ", "choose"), ("↵", "Select", "primary")],
             right=("Esc", "Back"),
         )
 
@@ -2027,7 +2029,7 @@ class HelpScreen(Screen):
         ("Home", "Enter opens a device · T message · F files"),
         ("Go to", "P pair · R room · V transfers · A log"),
         ("Files", "Space picks · S sends · U up · H home"),
-        ("Messages", "C copies one · Shift+Enter new line"),
+        ("Messages", "C copies one · Ctrl+V pastes one in"),
         ("Anywhere", "Esc back · Ctrl+Q quit · F12 screenshot"),
         ("Server", "Any PairDrop instance, in Settings"),
     ]
@@ -2096,7 +2098,9 @@ class EditScreen(Screen):
         self.hint = hint
 
     def on_key(self, ev: KeyEvent) -> None:
-        if ev.name == "esc":
+        if ev.ctrl and (ev.char or "").lower() == "v":
+            self.app.paste_into(self, self._insert)
+        elif ev.name == "esc":
             self.app.pop()
         elif ev.name == "enter":
             value = self.text.strip()
@@ -2119,13 +2123,20 @@ class EditScreen(Screen):
             self.cursor = 0
         elif ev.name == "end":
             self.cursor = len(self.text)
-        elif ev.char:
-            ch = ev.char
-            if self.numeric and not ch.isdigit():
-                return
-            if len(self.text) < self.max_len:
-                self.text = self.text[: self.cursor] + ch + self.text[self.cursor :]
-                self.cursor += 1
+        elif ev.char and not ev.ctrl:
+            self._insert(ev.char)
+
+    def _insert(self, text: str) -> None:
+        """One line only: this is a single field, however much was copied."""
+        text = text.split("\n")[0]
+        if self.numeric:
+            text = "".join(ch for ch in text if ch.isdigit())
+        room = self.max_len - len(self.text)
+        if room <= 0 or not text:
+            return
+        text = text[:room]
+        self.text = self.text[: self.cursor] + text + self.text[self.cursor :]
+        self.cursor += len(text)
 
     def draw(self, img: Image.Image, draw: ImageDraw.ImageDraw) -> None:
         draw_header(self.app, img, draw, self.title, self.hint, back=True)
@@ -2147,7 +2158,11 @@ class EditScreen(Screen):
         draw.rectangle((cx, 61, cx + 1, 76), fill=ui.ACCENT)
         if self.numeric and self.text:
             ui.draw_text(draw, (W - 16, 44), f"{len(self.text)}/6", ui.FONTS.get(8), ui.TEXT_DIM, anchor="ra")
-        draw_footer(draw, [("↵", "Save", "primary")], right=("Esc", "Cancel"))
+        draw_footer(
+            draw,
+            [("↵", "Save", "primary"), ("^V", "Paste")],
+            right=("Esc", "Cancel"),
+        )
 
 
 class ConfirmModal(Screen):

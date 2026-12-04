@@ -24,8 +24,9 @@ or any self-hosted PairDrop instance.
 - **Public rooms** with a 5-letter code for transfers across networks
 - **Files** — multi-select browser, incoming accept/decline prompt, progress,
   speed, ETA, unique filenames, partial-file cleanup, disk-space guard
-- **Text messages** with a compose screen, an activity log, and `C` to put a
-  received message on the clipboard every app on the device shares
+- **Text messages** with a compose screen, an activity log, `C` to put a
+  received message on the clipboard every app on the device shares, and
+  `Ctrl+V` to paste from it into a message or a settings field
 - **Display names**, custom server, download folder and auto-accept in Settings
 - **Reconnect** with backoff and responsive signaling keepalive
 - **TURN/STUN** support from the server's `rtc-config`
@@ -98,7 +99,7 @@ You can also run it straight from the source tree:
 | Home | `↑`/`↓` choose · `Enter` device actions · `M` or `Tab` menu · `Esc` quit |
 | Menu | `↑↓←→` or `K`/`J`/`H`/`L` choose · `Enter` run · or press the letter beside an action |
 | Device actions | `F` send files · `T` message · `U` forget pairing · `D` disconnect · `Esc` close |
-| Message | type · `Enter` send · `Shift+Enter` new line · `Esc` cancel |
+| Message | type · `Ctrl+V` paste · `Enter` send · `Shift+Enter` new line · `Esc` cancel |
 | Files | `↑`/`↓` choose · `Space` pick · `Enter` open · `S` send · `U` up · `H` home · `D` Downloads · `.` hidden · `Esc` back |
 | Incoming files | `Enter`/`Y` accept · `N`/`Esc` decline |
 | Transfers | `↑`/`↓` choose · `Enter` details · `X` stop · `Esc` back |

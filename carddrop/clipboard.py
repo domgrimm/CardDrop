@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 from typing import Optional
@@ -74,6 +75,102 @@ def _busctl(data: bytes) -> list[str]:
     ]
 
 
+def _busctl_get() -> list[str]:
+    return [
+        "busctl",
+        "--user",
+        "--json=short",
+        "call",
+        BUS_NAME,
+        OBJECT_PATH,
+        INTERFACE,
+        "Get",
+        "s",
+        MIME,
+    ]
+
+
+def _dbus_send_get() -> list[str]:
+    return [
+        "dbus-send",
+        "--session",
+        "--print-reply",
+        "--reply-timeout=3000",
+        f"--dest={BUS_NAME}",
+        "--type=method_call",
+        OBJECT_PATH,
+        f"{INTERFACE}.Get",
+        f"string:{MIME}",
+    ]
+
+
+def parse_bytes(tool: str, stdout: str) -> Optional[bytes]:
+    """Pull the ``ay`` reply out of whichever tool answered.
+
+    busctl prints JSON when asked; dbus-send prints a human listing that ends
+    up as ``array of bytes [ 68 69 ]``.
+    """
+    if not stdout.strip():
+        return None
+    if tool == "busctl":
+        import json
+
+        try:
+            payload = json.loads(stdout)
+        except ValueError:
+            return None
+        data = payload.get("data")
+        while isinstance(data, list) and data and isinstance(data[0], list):
+            data = data[0]
+        if not isinstance(data, list):
+            return None
+        try:
+            return bytes(int(b) for b in data)
+        except (TypeError, ValueError):
+            return None
+    inside = re.search(r"\[([^\]]*)\]", stdout, re.S)
+    if inside is None:
+        return None
+    try:
+        return bytes(int(part) for part in inside.group(1).split())
+    except ValueError:
+        return None
+
+
+def paste() -> tuple[Optional[str], str]:
+    """Read the shared clipboard.  Returns the text, or None and a reason."""
+    last = "No clipboard on this device"
+    for tool, build in (("busctl", _busctl_get), ("dbus-send", _dbus_send_get)):
+        argv = build()
+        if not shutil.which(argv[0]):
+            continue
+        try:
+            done = subprocess.run(
+                argv,
+                capture_output=True,
+                text=True,
+                timeout=_TIMEOUT,
+                env=_environment(),
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            last = "Clipboard unavailable"
+            log.warning("%s failed: %s", tool, exc)
+            continue
+        if done.returncode != 0:
+            log.warning("%s refused: %s", tool, done.stderr.strip())
+            if "unknown" in (done.stderr or "").lower() and tool == "busctl":
+                continue  # An older busctl without --json; try the other one.
+            return None, _explain(done.stderr)
+        data = parse_bytes(tool, done.stdout)
+        if data is None:
+            last = "Could not read the clipboard"
+            continue
+        if not data:
+            return None, "The clipboard is empty"
+        return data.decode("utf-8", "replace"), "Pasted"
+    return None, last
+
+
 def available() -> bool:
     """True when there is any way to reach the clipboard at all."""
     return bool(shutil.which("dbus-send") or shutil.which("busctl"))
@@ -122,7 +219,7 @@ def _explain(stderr: str) -> str:
     text = (stderr or "").strip().lower()
     if "in front" in text or "access denied" in text or "accessdenied" in text:
         # The shell hands the clipboard to whatever is on the panel.
-        return "CardDrop has to be in front to copy"
+        return "Only the app in front can use the clipboard"
     if "serviceunknown" in text or "was not provided" in text:
         return "No clipboard on this device"
     return "Could not copy"
