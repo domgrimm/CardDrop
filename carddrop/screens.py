@@ -344,7 +344,6 @@ class HomeScreen(Screen):
         draw_footer(
             draw,
             [
-                ("FX", "choose"),
                 ("↵", ui.fit(f"Send to {name}", ui.FONTS.get(8, True), 120), "primary"),
                 ("T", "Message"),
             ],
@@ -616,10 +615,7 @@ class MenuScreen(Screen):
 
         draw_footer(
             draw,
-            [
-                ("FXZC", "choose"),
-                ("↵", ui.fit(items[self.sel][1], ui.FONTS.get(8, True), 120), "primary"),
-            ],
+            [("↵", ui.fit(items[self.sel][1], ui.FONTS.get(8, True), 120), "primary")],
             right=("Esc", "Back"),
         )
 
@@ -751,10 +747,7 @@ class PeerMenuScreen(Screen):
 
         draw_footer(
             draw,
-            [
-                ("FX", "choose"),
-                ("↵", ui.fit(rows[self.sel][1], ui.FONTS.get(8, True), 130), "primary"),
-            ],
+            [("↵", ui.fit(rows[self.sel][1], ui.FONTS.get(8, True), 130), "primary")],
             right=("Esc", "Back"),
         )
 
@@ -1051,7 +1044,7 @@ class FileBrowserScreen(Screen):
             primary = ("↵", "Open folder", "primary")
         draw_footer(
             draw,
-            [("FX", "choose"), ("Space", "pick"), ("U", "up")],
+            [("Space", "pick"), ("U", "up")],
             right=primary,
         )
 
@@ -1375,7 +1368,7 @@ class TransfersScreen(Screen):
             y = self.LIST_TOP + row * self.ROW_H
             self._draw_row(draw, transfer, y, self.scroll + row == self.sel)
 
-        items = [("FX", "choose")]
+        items = []
         if current.active and current.status != "waiting":
             items.append(("K", ui.fit(f"Stop {current.peer_name}", ui.FONTS.get(8, True), 120), "danger"))
         elif current.status == "waiting":
@@ -1554,7 +1547,7 @@ class ActivityScreen(Screen):
                 )
         draw_footer(
             draw,
-            [("FX", "choose"), ("↵", "Open", "primary"), ("^C", "Copy")],
+            [("↵", "Open", "primary"), ("^C", "Copy")],
             right=("Esc", "Back"),
         )
 
@@ -1598,10 +1591,7 @@ class TextViewerScreen(Screen):
                 ui.TEXT_FAINT,
                 anchor="rb",
             )
-        items = [("^C", "Copy", "primary")]
-        if len(self.lines) > 9:
-            items.insert(0, ("FX", "scroll"))
-        draw_footer(draw, items, right=("Esc", "Back"))
+        draw_footer(draw, [("^C", "Copy", "primary")], right=("Esc", "Back"))
 
 
 # ---------------------------------------------------------------------------
@@ -1774,10 +1764,7 @@ class SettingsScreen(Screen):
 
         draw_footer(
             draw,
-            [
-                ("FX", "choose"),
-                ("↵", ui.fit(rows[self.sel][5], ui.FONTS.get(8, True), 150), "primary"),
-            ],
+            [("↵", ui.fit(rows[self.sel][5], ui.FONTS.get(8, True), 150), "primary")],
             right=("Esc", "Back"),
         )
 
@@ -1887,7 +1874,7 @@ class PairScreen(Screen):
         )
         draw_footer(
             draw,
-            [("FX", "choose"), ("↵", "Select", "primary")],
+            [("↵", "Select", "primary")],
             right=("Esc", "Back"),
         )
 
@@ -2012,7 +1999,7 @@ class RoomsScreen(Screen):
         )
         draw_footer(
             draw,
-            [("FX", "choose"), ("↵", "Select", "primary")],
+            [("↵", "Select", "primary")],
             right=("Esc", "Back"),
         )
 
