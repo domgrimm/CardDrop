@@ -1,0 +1,15 @@
+#!/bin/sh
+# Launcher for CardDrop.  Works both in the source tree and in the
+# /usr/share/APPLaunch layout.
+set -eu
+
+SELF=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+APP_ROOT=$(CDPATH= cd -- "$SELF/.." && pwd)
+
+if [ -d "$APP_ROOT/share/carddrop/carddrop" ]; then
+    export PYTHONPATH="$APP_ROOT/share/carddrop${PYTHONPATH:+:$PYTHONPATH}"
+elif [ -d "$APP_ROOT/carddrop" ]; then
+    export PYTHONPATH="$APP_ROOT${PYTHONPATH:+:$PYTHONPATH}"
+fi
+
+exec python3 -m carddrop "$@"

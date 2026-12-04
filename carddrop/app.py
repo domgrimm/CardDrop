@@ -1,0 +1,444 @@
+"""Application shell: event loop, screen stack, toasts and activity log."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import signal
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+from PIL import Image, ImageDraw
+
+from . import __version__, ui
+from .config import Config, normalize_server
+from .fb import Display, find_panel
+from .input import InputReader, KeyEvent
+from .pairdrop import PairDropClient, Transfer
+from .screens import (
+    ActivityScreen,
+    HelpScreen,
+    HomeScreen,
+    IncomingRequestModal,
+    Screen,
+)
+from .util import human_size, plain_label
+
+log = logging.getLogger("carddrop")
+
+
+@dataclass
+class Activity:
+    kind: str
+    text: str
+    detail: str = ""
+    peer: str = ""
+    path: Optional[Path] = None
+    ts: float = 0.0
+    read: bool = True
+
+    def __post_init__(self) -> None:
+        if not self.ts:
+            self.ts = time.time()
+
+
+class App:
+    def __init__(
+        self,
+        config: Config,
+        *,
+        device: Optional[str] = None,
+        simulate: bool = False,
+        headless: bool = False,
+        no_input: bool = False,
+        input_path: Optional[str] = None,
+    ) -> None:
+        self.config = config
+        self.headless = headless
+        self.no_input = no_input
+        self.input_path = input_path
+        self.display: Optional[Display] = None
+        if not headless:
+            self.display = Display(device or find_panel(), simulate=simulate)
+
+        self.client = PairDropClient(config, self.on_event)
+        self.stack: list[Screen] = []
+        self.screen: Screen = HomeScreen(self)
+        self.modal: Optional[Screen] = None
+        self.request_queue: list[Transfer] = []
+        self.toasts: list[tuple[float, str, str]] = []
+        self.activities: list[Activity] = []
+        self.unread = 0
+        self.pair_state: dict = {}
+        self.room_state: dict = {}
+        self.dirty = True
+        self.stop_event = asyncio.Event()
+        self.key_queue: asyncio.Queue[KeyEvent] = asyncio.Queue()
+        self.input: Optional[InputReader] = None
+        self._last_render = 0.0
+        self._activity_transfers: set[int] = set()
+        self._last_status = "offline"
+        self._demo = simulate
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+
+    # ---------------------------------------------------------------- events
+
+    def on_event(self, name: str, **data) -> None:
+        if name == "dirty":
+            self.dirty = True
+            return
+        if name == "toast":
+            self.toast(str(data.get("text", "")), str(data.get("kind", "info")))
+            return
+        if name == "request":
+            transfer = data.get("transfer")
+            if transfer is not None:
+                self.request_queue.append(transfer)
+                self._show_next_request()
+            return
+        if name == "text":
+            peer = data.get("peer")
+            text = str(data.get("text", ""))
+            name_ = getattr(peer, "display_name", "Device")
+            looking = isinstance(self.screen, ActivityScreen)
+            self.add_activity("text", text, peer=name_, read=looking)
+            if not looking:
+                self.unread += 1
+            preview = plain_label(text).strip().replace("\n", " ")
+            self.toast(f"{name_}: {preview[:46]}", "message")
+            self.dirty = True
+            return
+        if name == "text_sent":
+            peer = data.get("peer")
+            self.add_activity("sent", "Message sent", peer=getattr(peer, "display_name", ""))
+            self.toast("Message sent", "success")
+            return
+        if name == "file_received":
+            path = data.get("path")
+            peer = data.get("peer")
+            pname = getattr(peer, "display_name", "Device")
+            self.add_activity("file", f"Received {Path(path).name}", peer=pname, path=Path(path))
+            return
+        if name == "transfer":
+            transfer = data.get("transfer")
+            self.dirty = True
+            if isinstance(transfer, Transfer) and not transfer.active:
+                key = id(transfer)
+                if key not in self._activity_transfers:
+                    self._activity_transfers.add(key)
+                    if transfer.status == "done" and transfer.direction == "send":
+                        n = len(transfer.files)
+                        self.add_activity(
+                            "sent",
+                            f"Sent {n} file{'s' if n != 1 else ''} to {transfer.peer_name}",
+                            detail=f"{human_size(transfer.total)}",
+                        )
+                    elif transfer.status == "failed":
+                        self.add_activity(
+                            "error",
+                            f"Transfer with {transfer.peer_name} failed",
+                            detail=transfer.error,
+                        )
+                self.dirty = True
+            return
+        if name == "pair":
+            self.pair_state = dict(data)
+            if data.get("status") == "error":
+                self.toast(str(data.get("message", "Pairing failed")), "error")
+            self.dirty = True
+            return
+        if name == "room":
+            self.room_state = dict(data)
+            status = data.get("status")
+            if status == "invalid":
+                self.toast("Room not found", "error")
+            elif status == "left":
+                self.toast("Left public room", "info")
+            self.dirty = True
+            return
+        if name == "status":
+            status = str(data.get("status", ""))
+            if status == "offline" and self._last_status == "online":
+                self.add_activity("error", "Disconnected", str(data.get("message", "")))
+                self.toast("Connection lost — reconnecting…", "error")
+            elif status == "online" and self._last_status != "online":
+                self.add_activity("info", "Connected to PairDrop", self.config.server)
+            self._last_status = status
+            self.dirty = True
+            return
+        if name == "peer_name":
+            self.dirty = True
+            return
+        if name == "error":
+            self.add_activity("error", str(data.get("message", "Error")))
+            self.toast(str(data.get("message", "Error")), "error")
+            return
+        log.debug("event %s %s", name, data)
+
+    # ---------------------------------------------------------------- helpers
+
+    def add_activity(
+        self,
+        kind: str,
+        text: str,
+        detail: str = "",
+        peer: str = "",
+        path: Optional[Path] = None,
+        read: bool = True,
+    ) -> None:
+        self.activities.append(
+            Activity(kind=kind, text=plain_label(text), detail=detail, peer=peer, path=path, read=read)
+        )
+        if len(self.activities) > 250:
+            del self.activities[: len(self.activities) - 250]
+        self.dirty = True
+
+    def mark_read(self) -> None:
+        for item in self.activities:
+            if item.kind == "text":
+                item.read = True
+        self.unread = 0
+        self.dirty = True
+
+    def toast(self, text: str, kind: str = "info") -> None:
+        text = plain_label(text).strip()
+        if not text:
+            return
+        items = [t for t in self.toasts if t[0] > time.monotonic()]
+        items.append((time.monotonic() + 3.5, text, kind))
+        self.toasts = items[-3:]
+        self.dirty = True
+
+    def push(self, screen: Screen) -> None:
+        self.stack.append(self.screen)
+        self.screen = screen
+        screen.on_enter()
+        self.dirty = True
+
+    def pop(self) -> None:
+        if self.stack:
+            self.screen.on_exit()
+            self.screen = self.stack.pop()
+            self.dirty = True
+        else:
+            self.quit()
+
+    def set_screen(self, screen: Screen) -> None:
+        self.screen.on_exit()
+        self.stack.clear()
+        self.screen = screen
+        screen.on_enter()
+        self.dirty = True
+
+    def set_modal(self, modal: Optional[Screen]) -> None:
+        self.modal = modal
+        if modal:
+            modal.on_enter()
+        self.dirty = True
+
+    def close_modal(self) -> None:
+        if self.modal:
+            self.modal.on_exit()
+            self.modal = None
+            self.dirty = True
+            self._show_next_request()
+
+    def _show_next_request(self) -> None:
+        if self.modal is not None:
+            return
+        while self.request_queue:
+            transfer = self.request_queue.pop(0)
+            if transfer.active and transfer.status == "waiting":
+                self.set_modal(IncomingRequestModal(self, transfer))
+                return
+
+    def request_finished(self) -> None:
+        self.dirty = True
+        self._show_next_request()
+
+    def show_transfers(self) -> None:
+        from .screens import TransfersScreen
+
+        if not isinstance(self.screen, TransfersScreen):
+            self.push(TransfersScreen(self))
+
+    def show_activity(self) -> None:
+        if not isinstance(self.screen, ActivityScreen):
+            self.push(ActivityScreen(self))
+
+    def send_files(self, peer_id: str, paths: list[Path]) -> None:
+        self.show_transfers()
+        asyncio.create_task(self.client.send_files_to(peer_id, paths))
+
+    def set_name(self, name: str) -> None:
+        self.client.set_display_name(name)
+
+    def set_server(self, server: str) -> None:
+        self.config.server = normalize_server(server)
+        self.config.save()
+        asyncio.create_task(self.client.reconnect())
+        self.toast("Connecting to " + self.config.server, "info")
+
+    def set_download_dir(self, directory: str) -> None:
+        previous = self.config.download_dir
+        self.config.download_dir = directory.strip()
+        try:
+            self.config.downloads.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self.config.download_dir = previous
+            self.toast(f"Cannot create folder: {exc.strerror}", "error")
+            return
+        self.config.save()
+        self.toast("Downloads folder updated", "success")
+
+    def quit(self) -> None:
+        self.stop_event.set()
+
+    def peers(self):
+        peers = list(self.client.peers.values())
+        peers.sort(key=lambda p: (not p.info.connected, not p.info.paired, p.info.display_name.lower()))
+        return peers
+
+    # -------------------------------------------------------------- keyboard
+
+    def _key_from_thread(self, ev: KeyEvent) -> None:
+        loop = self._loop
+        if loop is not None:
+            loop.call_soon_threadsafe(self.key_queue.put_nowait, ev)
+
+    def handle_key(self, ev: KeyEvent) -> None:
+        if ev.ctrl and ev.name == "q":
+            self.quit()
+            return
+        if ev.name == "f12":
+            self._screenshot_now()
+            return
+        if self.modal is not None:
+            self.modal.on_key(ev)
+            self.dirty = True
+            return
+        self.screen.on_key(ev)
+        self.dirty = True
+
+    def _screenshot_now(self) -> None:
+        if self.display and self.display.last_image:
+            path = Path.home() / f"carddrop-{int(time.time())}.png"
+            self.display.screenshot(self.display.last_image, path)
+            self.toast(f"Saved {path.name}", "success")
+
+    # ----------------------------------------------------------------- render
+
+    def render(self) -> Image.Image:
+        if not self.display:
+            return Image.new("RGB", (320, 170), ui.BG)
+        img = Image.new("RGB", (self.display.width, self.display.height), ui.BG)
+        draw = ImageDraw.Draw(img)
+        self.screen.draw(img, draw)
+        if self.modal:
+            self.modal.draw(img, draw)
+        self._draw_toasts(draw)
+        self.display.show(img)
+        self.dirty = False
+        self._last_render = time.monotonic()
+        return img
+
+    def render_to(self, path: str | Path) -> None:
+        if not self.display:
+            return
+        self.render()
+        if self.display.last_image:
+            self.display.screenshot(self.display.last_image, path)
+
+    def _draw_toasts(self, draw: ImageDraw.ImageDraw) -> None:
+        """Toasts replace the footer hint instead of covering content."""
+        now = time.monotonic()
+        live = [t for t in self.toasts if t[0] > now]
+        self.toasts = live
+        if not live:
+            return
+        _expiry, text, kind = live[-1]
+        font = ui.FONTS.get(8)
+        color = {
+            "success": ui.GREEN,
+            "error": ui.RED,
+            "message": ui.ACCENT,
+            "info": ui.TEXT,
+        }.get(kind, ui.TEXT)
+        draw.rectangle((0, 152, 320, 170), fill=(19, 26, 35))
+        draw.line((0, 152, 320, 152), fill=color, width=1)
+        draw.text(
+            (8, 161),
+            ui.fit(text, font, 304),
+            font=font,
+            fill=color,
+            anchor="lm",
+        )
+
+    # --------------------------------------------------------------- lifecycle
+
+    async def run(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        loop = self._loop
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, self.stop_event.set)
+            except (NotImplementedError, RuntimeError):
+                pass
+
+        if not self.headless:
+            self.render()
+
+        if not self.no_input and not self.headless:
+            self.input = InputReader(
+                self._key_from_thread,
+                path=self.input_path,
+                on_error=lambda message: self.toast(message, "error"),
+            )
+            self.input.start()
+
+        await self.client.start()
+
+        try:
+            while not self.stop_event.is_set():
+                try:
+                    ev = await asyncio.wait_for(self.key_queue.get(), 0.12)
+                except asyncio.TimeoutError:
+                    ev = None
+                if ev is not None:
+                    self.handle_key(ev)
+                now = time.monotonic()
+                ticking = (
+                    self.client.status in ("connecting", "offline")
+                    or self.client.active_transfers()
+                    or any(t[0] > now for t in self.toasts)
+                    or self.client.pair_code
+                )
+                if self.dirty or (ticking and now - self._last_render > 0.22):
+                    if not self.headless:
+                        self.render()
+                    else:
+                        self.dirty = False
+        finally:
+            if self.input:
+                self.input.stop()
+            await self.client.stop()
+            if self.display:
+                self.display.close()
+
+    async def run_headless(self) -> None:
+        self.headless = True
+        await self.run()
+
+
+def run_app(config: Config, **kwargs) -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    app = App(config, **kwargs)
+    try:
+        asyncio.run(app.run())
+    except KeyboardInterrupt:
+        pass

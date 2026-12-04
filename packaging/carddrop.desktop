@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=CardDrop
+Comment=PairDrop file and text transfers
+Exec=bin/carddrop
+Icon=share/images/carddrop.png
+Terminal=false
+Categories=Network;Utility;
+X-Gh0st-Sandbox=false
+X-Gh0st-Permissions=network

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "carddrop"
+version = "1.1.0"
+description = "A native PairDrop client for the CardputerZero"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+dependencies = [
+    "websockets>=13",
+    "pillow>=10",
+    "aiortc>=1.9",
+]
+
+[project.scripts]
+carddrop = "carddrop.__main__:main"
+
+[tool.setuptools]
+packages = ["carddrop"]
+
+[tool.setuptools.package-data]
+carddrop = ["assets/*"]
