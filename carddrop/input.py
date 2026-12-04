@@ -280,12 +280,23 @@ class InputReader(threading.Thread):
 
 
 def find_keyboard() -> str:
-    env = os.environ.get("CARDROP_INPUT")
-    if env:
-        return env
-    preferred = Path("/dev/input/by-path/platform-3f804000.i2c-event")
-    if preferred.exists():
-        return str(preferred.resolve())
+    """Pick the keyboard node, preferring whatever the launcher handed us.
+
+    Gh0st OS names the node it wants the app to read in the environment, and
+    inside a sandbox that is the app's own keyboard rather than the hardware
+    one.  Reading the hardware node instead gets no events at all, because the
+    shell holds it, so the environment wins over our own guesses.
+    """
+    for key in ("CARDROP_INPUT", "APPLAUNCH_LINUX_KEYBOARD_DEVICE", "LV_LINUX_KEYBOARD_DEVICE"):
+        value = os.environ.get(key, "").strip()
+        if value:
+            return value
+    for candidate in (
+        "/dev/input/by-path/platform-3f804000.i2c-event",
+        "/dev/input/by-path/platform-3f804000.i2c-event-kbd",
+    ):
+        if Path(candidate).exists():
+            return str(Path(candidate).resolve())
     for event in sorted(Path("/dev/input").glob("event*")):
         name_file = Path("/sys/class/input") / event.name / "device" / "name"
         try:

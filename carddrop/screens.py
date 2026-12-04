@@ -175,7 +175,7 @@ def server_host(server: str) -> str:
 
 def numbered_step(draw: ImageDraw.ImageDraw, x: float, y: float, n: int, text: str, width: float) -> None:
     ui.rounded(draw, (x, y, x + 11, y + 11), 3, fill=ui.SURFACE_3)
-    draw.text((x + 5.5, y + 5.5), str(n), font=ui.FONTS.get(7, True), fill=ui.TEXT_CHIP, anchor="mm")
+    ui.draw_text(draw, (x + 5.5, y + 5.5), str(n), ui.FONTS.get(7), ui.TEXT_CHIP, anchor="mm")
     lines = ui.wrap(text, ui.FONTS.get(9), width - 16)[:2]
     ty = y
     for line in lines:
@@ -385,7 +385,7 @@ class HomeScreen(Screen):
         ui.draw_text(
             draw,
             (10, BODY_BOTTOM - 12),
-            ui.fit("On another network? Press P for a code.", ui.FONTS.get(8), width),
+            ui.fit("On another network? Press P for a code.", ui.FONTS.get(8), W - 20),
             ui.FONTS.get(8),
             ui.TEXT_DIM,
         )
@@ -1092,7 +1092,7 @@ class FileBrowserScreen(Screen):
             ui.draw_text(
                 draw,
                 (8, y + 9),
-                "Nothing picked yet · Space picks the file under the cursor",
+                "Nothing picked yet · Space picks a file",
                 ui.FONTS.get(8),
                 ui.TEXT_DIM,
                 anchor="lm",
@@ -1101,7 +1101,7 @@ class FileBrowserScreen(Screen):
         badge = str(count)
         badge_w = max(12, ui.measure(badge, ui.FONTS.get(7, True)) + 8)
         ui.rounded(draw, (8, y + 4, 8 + badge_w, y + 14), 3, fill=ui.ACCENT)
-        draw.text((8 + badge_w / 2, y + 9), badge, font=ui.FONTS.get(7, True), fill=ui.ACCENT_INK, anchor="mm")
+        ui.draw_text(draw, (8 + badge_w / 2, y + 9), badge, ui.FONTS.get(7), ui.ACCENT_INK, anchor="mm")
         x = 8 + badge_w + 5
         label = f"file{'s' if count != 1 else ''} picked"
         ui.draw_text(draw, (x, y + 9), label, ui.FONTS.get(8, True), ui.TEXT, anchor="lm")
@@ -1252,11 +1252,11 @@ class IncomingRequestModal(Screen):
         cap_w = ui.measure(key, cap_font) + 8
         group = ui.measure(label, font) + 7 + cap_w
         start = x + (w - group) / 2
-        draw.text((start, y + h / 2), label, font=font, fill=fg, anchor="lm")
+        ui.draw_text(draw, (start, y + h / 2), label, font, fg, anchor="lm")
         cap_x = start + ui.measure(label, font) + 7
         # The cap is a hole punched in the button, so the key reads at any size.
         ui.rounded(draw, (cap_x, y + 4, cap_x + cap_w, y + h - 4), 3, fill=(8, 11, 15))
-        draw.text((cap_x + cap_w / 2, y + h / 2), key, font=cap_font, fill=cap_fg, anchor="mm")
+        ui.draw_text(draw, (cap_x + cap_w / 2, y + h / 2), key, cap_font, cap_fg, anchor="mm")
 
 
 # ---------------------------------------------------------------------------
@@ -1917,7 +1917,7 @@ class PinScreen(Screen):
             ui.draw_center(draw, W / 2, 104, "Type the 6 digits shown on the other device.", ui.FONTS.get(8), ui.TEXT_DIM)
         draw_footer(
             draw,
-            [("0–9", "type"), ("⌫", "erase"), ("↵", "Pair", "primary")],
+            [("0–9", "type"), ("Bksp", "erase"), ("↵", "Pair", "primary")],
             right=("Esc", "Back"),
         )
 
@@ -1963,7 +1963,7 @@ class RoomsScreen(Screen):
             ui.draw_center(draw, W / 2, 38, "Room code", ui.FONTS.get(9), ui.TEXT_DIM)
             ui.draw_center(draw, W / 2, 52, self.app.client.room_id.upper(), ui.FONTS.get(28, True), ui.ACCENT)
             ui.draw_center(draw, W / 2, 94, "Share this code to meet outside your network.", ui.FONTS.get(8), ui.TEXT_DIM)
-            ui.draw_center(draw, W / 2, 112, "Enter  Leave room", ui.FONTS.get(9, True), ui.TEXT)
+            ui.draw_center(draw, W / 2, 112, "Anyone on it can send you files.", ui.FONTS.get(8), ui.TEXT_FAINT)
             draw_footer(draw, [("↵", "Leave room", "primary")], right=("Esc", "Back"))
             return
         if self.app.room_state.get("status") == "invalid":

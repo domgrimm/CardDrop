@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw
 from . import __version__, ui
 from .config import Config, normalize_server
 from .fb import Display, find_panel
+from .gh0st import ShellLink, connect_shell
 from .input import InputReader, KeyEvent
 from .pairdrop import PairDropClient, Transfer
 from .screens import (
@@ -77,6 +78,9 @@ class App:
         self.stop_event = asyncio.Event()
         self.key_queue: asyncio.Queue[KeyEvent] = asyncio.Queue()
         self.input: Optional[InputReader] = None
+        self.shell: Optional[ShellLink] = None
+        #: True while the Gh0st shell has us in the background.
+        self.paused = False
         self._last_render = 0.0
         self._activity_transfers: set[int] = set()
         self._last_status = "offline"
@@ -368,13 +372,40 @@ class App:
         }.get(kind, ui.TEXT)
         draw.rectangle((0, 152, 320, 170), fill=(19, 26, 35))
         draw.line((0, 152, 320, 152), fill=color, width=1)
-        draw.text(
-            (8, 161),
-            ui.fit(text, font, 304),
-            font=font,
-            fill=color,
-            anchor="lm",
+        ui.draw_text(draw, (8, 161), ui.fit(text, font, 304), font, color, anchor="lm")
+
+    # ------------------------------------------------------------ shell link
+
+    def _start_input(self) -> None:
+        """Open the keyboard.  A reader is a thread, so resuming makes a new one."""
+        if self.no_input or self.headless or self.input is not None:
+            return
+        self.input = InputReader(
+            self._key_from_thread,
+            path=self.input_path,
+            on_error=lambda message: self.toast(message, "error"),
         )
+        self.input.start()
+        log.info("keyboard %s", self.input.path)
+
+    def _stop_input(self) -> None:
+        if self.input is not None:
+            self.input.stop()
+            self.input = None
+
+    def _on_shell_pause(self) -> None:
+        """We are going to the back: let go of the keyboard and stop drawing.
+
+        The shell freezes our process group right after this, so anything we
+        still hold would stay held.
+        """
+        self.paused = True
+        self._stop_input()
+
+    def _on_shell_resume(self) -> None:
+        self.paused = False
+        self._start_input()
+        self.dirty = True
 
     # --------------------------------------------------------------- lifecycle
 
@@ -389,14 +420,15 @@ class App:
 
         if not self.headless:
             self.render()
+            log.info("panel %s", self.display.device if self.display else "none")
 
-        if not self.no_input and not self.headless:
-            self.input = InputReader(
-                self._key_from_thread,
-                path=self.input_path,
-                on_error=lambda message: self.toast(message, "error"),
-            )
-            self.input.start()
+        # Say hello before opening the keyboard: until the shell knows we read
+        # the device ourselves it keeps the device grabbed.
+        if not self.headless:
+            self.shell = connect_shell(self._on_shell_pause, self._on_shell_resume)
+            if self.shell is not None:
+                loop.add_reader(self.shell.fileno(), self.shell.on_readable)
+        self._start_input()
 
         await self.client.start()
 
@@ -415,14 +447,22 @@ class App:
                     or any(t[0] > now for t in self.toasts)
                     or self.client.pair_code
                 )
+                if self.paused:
+                    # Frozen in the background: the panel is not ours to draw on.
+                    continue
                 if self.dirty or (ticking and now - self._last_render > 0.22):
                     if not self.headless:
                         self.render()
                     else:
                         self.dirty = False
         finally:
-            if self.input:
-                self.input.stop()
+            self._stop_input()
+            if self.shell is not None:
+                try:
+                    loop.remove_reader(self.shell.fileno())
+                except (OSError, ValueError):
+                    pass
+                self.shell.close()
             await self.client.stop()
             if self.display:
                 self.display.close()

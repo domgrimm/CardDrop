@@ -161,6 +161,10 @@ class Display:
 
 def find_panel() -> str:
     """Prefer the ST7789V panel framebuffer, as the app contract requires."""
+    for key in ("APPLAUNCH_LINUX_FBDEV_DEVICE", "LV_LINUX_FBDEV_DEVICE"):
+        value = os.environ.get(key, "").strip()
+        if value and Path(value).exists():
+            return value
     for entry in sorted(SYS_GRAPHICS.glob("fb*")):
         name = _read(entry / "name", "")
         if "st7789" in name.lower() or "panel" in name.lower():

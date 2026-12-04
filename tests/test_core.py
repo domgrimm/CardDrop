@@ -6,6 +6,7 @@ Run: python3 tests/test_core.py
 from __future__ import annotations
 
 import hashlib
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -202,6 +203,109 @@ def test_fit_tail_keeps_the_end() -> None:
     assert ui.measure(clipped, font) <= 60
     # The right-trimming version still keeps the start.
     assert ui.fit(path, font, 60).endswith("…")
+
+
+def test_keyboard_device_follows_the_launcher() -> None:
+    """Gh0st names the node it wants us on; in a sandbox it is not the hardware."""
+    from carddrop import input as keyboard
+
+    saved = {k: os.environ.get(k) for k in
+             ("CARDROP_INPUT", "APPLAUNCH_LINUX_KEYBOARD_DEVICE", "LV_LINUX_KEYBOARD_DEVICE")}
+    try:
+        for key in saved:
+            os.environ.pop(key, None)
+        os.environ["LV_LINUX_KEYBOARD_DEVICE"] = "/dev/input/event7"
+        assert keyboard.find_keyboard() == "/dev/input/event7"
+        os.environ["APPLAUNCH_LINUX_KEYBOARD_DEVICE"] = "/dev/input/event8"
+        assert keyboard.find_keyboard() == "/dev/input/event8"
+        os.environ["CARDROP_INPUT"] = "/dev/input/event9"
+        assert keyboard.find_keyboard() == "/dev/input/event9"
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def test_shell_link_speaks_the_gh0st_protocol() -> None:
+    import socket
+
+    from carddrop import gh0st
+
+    assert gh0st.connect_shell(lambda: None, lambda: None, env={}) is None
+
+    shell, ours = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    events = []
+    link = gh0st.connect_shell(
+        lambda: events.append("pause"),
+        lambda: events.append("resume"),
+        env={"GH0ST_SHELL_FD": str(ours.detach())},
+    )
+    assert link is not None
+    # Hello goes out as the link opens, so the shell stops holding the keyboard.
+    assert shell.recv(64) == b"hello\t5"
+
+    shell.send(b"pause")
+    link.on_readable()
+    assert events == ["pause"] and link.paused
+    # The shell waits 100 ms for this before freezing the process group.
+    assert shell.recv(64) == b"paused"
+
+    shell.send(b"resume")
+    link.on_readable()
+    assert events == ["pause", "resume"] and not link.paused
+
+    link.toast("Sent 2 files\nto Blue Fox")
+    assert shell.recv(128) == b"toast\tSent 2 files to Blue Fox"
+
+    # An unknown verb is ignored rather than fatal.
+    shell.send(b"pointer\ttap\t10\t20")
+    link.on_readable()
+    assert events == ["pause", "resume"]
+
+    link.close()
+    shell.close()
+
+
+def test_pixel_font_covers_what_the_ui_draws() -> None:
+    """Every character any screen prints must have a glyph of its own."""
+    from carddrop import font
+
+    assert len(font.ASCII) == 95
+    assert font.text_width("", 1) == 0
+    assert font.text_width("abc", 1) == 17   # 3 cells of 6, less the trailing air
+    assert font.text_width("abc", 2) == 34
+    assert font.glyph("A") != font.FALLBACK and font.glyph("~") != font.FALLBACK
+
+    source = (ROOT / "carddrop" / "screens.py").read_text()
+    printable = {ch for ch in source if ord(ch) > 0x7E}
+    missing = sorted(ch for ch in printable if font.glyph(ch) is font.FALLBACK)
+    assert not missing, f"no glyph for {missing}"
+
+    # An accented letter reads as its base rather than as an empty box.
+    assert font.glyph("é") == font.glyph("e")
+    assert font.glyph("漢") is font.FALLBACK
+
+
+def test_text_is_drawn_where_the_anchor_says() -> None:
+    img = Image.new("RGB", (64, 32), (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    width = ui.measure("Hi", ui.BODY)
+
+    ui.draw_text(draw, (0, 0), "Hi", ui.BODY, (255, 255, 255))
+    left = img.crop((0, 0, width, 7)).getbbox()
+    assert left is not None
+
+    img2 = Image.new("RGB", (64, 32), (0, 0, 0))
+    draw2 = ImageDraw.Draw(img2)
+    ui.draw_text(draw2, (64, 0), "Hi", ui.BODY, (255, 255, 255), anchor="ra")
+    box = img2.getbbox()
+    assert box is not None and box[2] <= 64 and box[0] >= 64 - width
+
+    # Scaling is whole-number, so a 2x line is exactly twice as wide and tall.
+    assert ui.measure("Hi", ui.FONTS.get(16)) == width * 2
+    assert ui.FONTS.get(16).height == ui.BODY.height * 2
 
 
 def main() -> int:

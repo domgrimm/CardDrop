@@ -30,8 +30,11 @@ or any self-hosted PairDrop instance.
 - **TURN/STUN** support from the server's `rtc-config`
 - **Image thumbnails** in outgoing requests for compatibility with PairDrop's
   browser preview
-- Keyboard-only UI designed for 320×170, with an on-device font and a key bar
-  that names the action rather than the key ("Send to Blue Fox", not "Enter")
+- Keyboard-only UI designed for 320×170, drawn in the same 5×7 pixel font
+  OpenCard uses on this panel, with a key bar that names the action rather than
+  the key ("Send to Blue Fox", not "Enter")
+- Speaks the Gh0st shell link, so the launcher hands over the keyboard and the
+  app lets go of it when it is sent to the back
 
 ## Install on the CardputerZero
 
@@ -173,7 +176,9 @@ python3 tests/custom_server.py https://drop.example.com/pairdrop
 carddrop/
 ├── fb.py        Linux framebuffer (RGB565) + optional numpy fast path
 ├── input.py     evdev keyboard, US layout, custom symbol table, key repeat
-├── ui.py        theme, bundled DejaVu font, drawing helpers
+├── font.py      the 5x7 pixel face, in a 6x8 cell
+├── gh0st.py     the Gh0st shell link (pause/resume)
+├── ui.py        theme, text, drawing helpers
 ├── screens.py   home, peer sheet, text, file browser, prompts, transfers,
 │                activity, settings, pairing, rooms, help
 ├── pairdrop.py  signaling, WebRTC data channels, transfers, pairing, rooms
@@ -230,6 +235,6 @@ Screenshots land in `~/carddrop-shots/`.
 
 ## License
 
-MIT. Bundled DejaVu Sans fonts are under the DejaVu license
-(`carddrop/assets/LICENSE-DejaVu.txt`). PairDrop itself is MIT-licensed; this is
+MIT. The pixel font is the one OpenCard draws on this panel, kept here as
+bitmaps in `carddrop/font.py`. PairDrop itself is MIT-licensed; this is
 an independent client.

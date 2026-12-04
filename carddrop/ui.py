@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import math
-from pathlib import Path
-from typing import Iterable, Optional, Sequence
+from typing import Optional, Sequence
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import ImageDraw
+
+from . import font as glyphs
 
 
 # ---------------------------------------------------------------- palette
@@ -43,103 +44,111 @@ BLACK = (0, 0, 0)
 
 # ---------------------------------------------------------------- fonts
 
-_ASSET_DIR = Path(__file__).resolve().parent / "assets"
-_FONT_PATHS = [
-    (
-        str(_ASSET_DIR / "DejaVuSans.ttf"),
-        str(_ASSET_DIR / "DejaVuSans-Bold.ttf"),
-    ),
-    (
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    ),
-    (
-        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
-    ),
-    (
-        "/usr/share/fonts/opentype/noto/NotoSans-Regular.ttf",
-        "/usr/share/fonts/opentype/noto/NotoSans-Bold.ttf",
-    ),
-]
+# Everything is drawn in the 5x7 pixel font (carddrop/font.py), the one
+# OpenCard uses on this same panel.  A TrueType face at 8px has to guess which
+# pixels to grey down and the 1.9" LCD smears the rest, so small text came out
+# soft; a bitmap glyph is either on or off.  Sizes are whole-number scales of
+# the one face: body text is scale 1, and only a code meant to be read off the
+# screen and typed into another device goes bigger.
+
+LINE_STEP = 10     # baseline-to-baseline for stacked body lines
+STATUS_H = 14      # top bar
+HINT_H = 13        # bottom key bar
+KEYCAP_H = 9       # one key chip
+GUTTER = 6         # screen margin
+
+
+def scale_for(size: int) -> int:
+    """Map a point size to the nearest whole multiple of the 7px face."""
+    if size >= 26:
+        return 4
+    if size >= 19:
+        return 3
+    if size >= 14:
+        return 2
+    return 1
+
+
+class PixelFont:
+    """One whole-number scale of the 5x7 face.
+
+    It carries no weight: the bitmap has no bold, and on this panel a second
+    weight at 7px would only blur the first.  Emphasis comes from colour.
+    """
+
+    __slots__ = ("scale",)
+
+    def __init__(self, scale: int = 1) -> None:
+        self.scale = max(1, int(scale))
+
+    @property
+    def height(self) -> int:
+        return glyphs.GLYPH_H * self.scale
+
+    @property
+    def cell(self) -> int:
+        return glyphs.CELL_W * self.scale
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging only
+        return f"PixelFont(scale={self.scale})"
 
 
 class Fonts:
+    """Kept as a registry so screens can go on asking for a point size."""
+
     def __init__(self) -> None:
-        self.regular_path, self.bold_path = self._find()
-        self._cache: dict[tuple[int, bool], ImageFont.FreeTypeFont] = {}
+        self._cache: dict[int, PixelFont] = {}
 
-    @staticmethod
-    def _find() -> tuple[str, str]:
-        for regular, bold in _FONT_PATHS:
-            if Path(regular).exists():
-                return regular, bold if Path(bold).exists() else regular
-        # Last resort: Pillow's built-in bitmap font is tiny but never fails.
-        return "", ""
+    def get(self, size: int, bold: bool = False) -> PixelFont:
+        scale = scale_for(size)
+        cached = self._cache.get(scale)
+        if cached is None:
+            cached = PixelFont(scale)
+            self._cache[scale] = cached
+        return cached
 
-    def get(self, size: int, bold: bool = False) -> ImageFont.ImageFont:
-        key = (size, bold)
-        cached = self._cache.get(key)
-        if cached is not None:
-            return cached
-        path = self.bold_path if bold else self.regular_path
-        if path:
-            font: ImageFont.ImageFont = ImageFont.truetype(path, size)
-        else:
-            font = ImageFont.load_default()
-        self._cache[key] = font  # type: ignore[assignment]
-        return font
+    def scaled(self, scale: int) -> PixelFont:
+        return self.get(0 if scale <= 1 else scale * 7)
 
 
 FONTS = Fonts()
 
+#: The body face, named so screens do not have to invent a point size.
+BODY = FONTS.get(8)
+
 
 # ---------------------------------------------------------------- text
 
-def measure(text: str, font: ImageFont.ImageFont) -> float:
-    try:
-        return font.getlength(text)  # type: ignore[attr-defined]
-    except AttributeError:
-        return font.getbbox(text)[2]  # type: ignore[attr-defined]
+def measure(text: str, font_: PixelFont = BODY) -> int:
+    return glyphs.text_width(text, font_.scale)
 
 
-def fit(text: str, font: ImageFont.ImageFont, width: float) -> str:
+def fit(text: str, font_: PixelFont, width: float) -> str:
     """Ellipsize ``text`` so it fits in ``width`` pixels."""
     text = text.replace("\n", " ")
     if width <= 0:
         return ""
-    if measure(text, font) <= width:
+    if measure(text, font_) <= width:
         return text
-    ell = "…"
-    lo, hi = 0, len(text)
-    while lo < hi:
-        mid = (lo + hi + 1) // 2
-        if measure(text[:mid] + ell, font) <= width:
-            lo = mid
-        else:
-            hi = mid - 1
-    return text[:lo] + ell if lo else ell
+    cell = glyphs.CELL_W * font_.scale
+    # One ellipsis plus as many whole cells as are left.
+    keep = int((width + font_.scale) // cell) - 1
+    return text[:keep] + "…" if keep > 0 else "…"
 
 
-def fit_tail(text: str, font: ImageFont.ImageFont, width: float) -> str:
+def fit_tail(text: str, font_: PixelFont, width: float) -> str:
     """Ellipsize from the left, so the end of a path survives."""
     text = text.replace("\n", " ")
     if width <= 0:
         return ""
-    if measure(text, font) <= width:
+    if measure(text, font_) <= width:
         return text
-    ell = "…"
-    lo, hi = 0, len(text)
-    while lo < hi:
-        mid = (lo + hi + 1) // 2
-        if measure(ell + text[-mid:], font) <= width:
-            lo = mid
-        else:
-            hi = mid - 1
-    return ell + text[-lo:] if lo else ell
+    cell = glyphs.CELL_W * font_.scale
+    keep = int((width + font_.scale) // cell) - 1
+    return "…" + text[-keep:] if keep > 0 else "…"
 
 
-def wrap(text: str, font: ImageFont.ImageFont, width: float) -> list[str]:
+def wrap(text: str, font_: PixelFont, width: float) -> list[str]:
     lines: list[str] = []
     for paragraph in text.split("\n"):
         if not paragraph:
@@ -148,15 +157,15 @@ def wrap(text: str, font: ImageFont.ImageFont, width: float) -> list[str]:
         current = ""
         for word in paragraph.split(" "):
             trial = word if not current else current + " " + word
-            if measure(trial, font) <= width:
+            if measure(trial, font_) <= width:
                 current = trial
                 continue
             if current:
                 lines.append(current)
             # A single word longer than the line: hard-break it.
-            while measure(word, font) > width and len(word) > 1:
+            while measure(word, font_) > width and len(word) > 1:
                 cut = len(word)
-                while cut > 1 and measure(word[:cut], font) > width:
+                while cut > 1 and measure(word[:cut], font_) > width:
                     cut -= 1
                 lines.append(word[:cut])
                 word = word[cut:]
@@ -166,15 +175,65 @@ def wrap(text: str, font: ImageFont.ImageFont, width: float) -> list[str]:
     return lines
 
 
+def _place(x: float, y: float, width: int, height: int, anchor: str) -> tuple[int, int]:
+    """Turn a Pillow-style two-letter anchor into a top-left corner."""
+    horizontal = anchor[0] if anchor else "l"
+    vertical = anchor[1] if len(anchor) > 1 else "a"
+    if horizontal == "m":
+        x -= width / 2
+    elif horizontal == "r":
+        x -= width
+    if vertical == "m":
+        y -= height / 2
+    elif vertical in ("b", "s", "d"):
+        y -= height
+    return int(round(x)), int(round(y))
+
+
+def blit(
+    draw: ImageDraw.ImageDraw,
+    x: int,
+    y: int,
+    text: str,
+    scale: int,
+    fill,
+) -> None:
+    """Draw ``text`` with its top-left corner at ``(x, y)``."""
+    points: list[tuple[int, int]] = []
+    step = glyphs.CELL_W * scale
+    for index, ch in enumerate(text):
+        rows = glyphs.glyph(ch)
+        gx = x + index * step
+        for row, bits in enumerate(rows):
+            if not bits:
+                continue
+            for col in range(glyphs.GLYPH_W):
+                if not (bits >> (glyphs.GLYPH_W - 1 - col)) & 1:
+                    continue
+                if scale == 1:
+                    points.append((gx + col, y + row))
+                else:
+                    px, py = gx + col * scale, y + row * scale
+                    draw.rectangle((px, py, px + scale - 1, py + scale - 1), fill=fill)
+    if points:
+        draw.point(points, fill=fill)
+
+
 def draw_text(
     draw: ImageDraw.ImageDraw,
     xy: tuple[float, float],
     text: str,
-    font: ImageFont.ImageFont,
+    font_: PixelFont = BODY,
     fill=TEXT,
     anchor: str = "la",
 ) -> None:
-    draw.text(xy, text, font=font, fill=fill, anchor=anchor)
+    if not text:
+        return
+    text = text.replace("\n", " ")
+    x, y = _place(
+        xy[0], xy[1], measure(text, font_), font_.height, anchor
+    )
+    blit(draw, x, y, text, font_.scale, fill)
 
 
 def draw_center(
@@ -182,10 +241,10 @@ def draw_center(
     cx: float,
     y: float,
     text: str,
-    font: ImageFont.ImageFont,
+    font_: PixelFont = BODY,
     fill=TEXT,
 ) -> None:
-    draw.text((cx, y), text, font=font, fill=fill, anchor="ma")
+    draw_text(draw, (cx, y), text, font_, fill, anchor="ma")
 
 
 # ---------------------------------------------------------------- shapes
@@ -206,7 +265,7 @@ def pill(
     x: float,
     y: float,
     text: str,
-    font: ImageFont.ImageFont,
+    font: PixelFont,
     fg=TEXT,
     bg=SURFACE_3,
     pad: float = 4,
@@ -214,7 +273,7 @@ def pill(
 ) -> float:
     w = measure(text, font) + pad * 2
     rounded(draw, (x, y, x + w, y + height), height / 2, fill=bg)
-    draw.text((x + pad, y + height / 2), text, font=font, fill=fg, anchor="lm")
+    draw_text(draw, (x + pad, y + height / 2), text, font, fg, anchor="lm")
     return x + w
 
 
@@ -261,13 +320,11 @@ def peer_avatar(
     size: float,
     initial: str,
     color=ACCENT,
-    font: Optional[ImageFont.ImageFont] = None,
+    font: Optional[PixelFont] = None,
 ) -> None:
     rounded(draw, (x, y, x + size, y + size), size * 0.32, fill=color)
-    font = font or FONTS.get(int(size * 0.55), bold=True)
-    draw.text(
-        (x + size / 2, y + size / 2 + 1), initial, font=font, fill=BG, anchor="mm"
-    )
+    font = font or FONTS.get(8)
+    draw_text(draw, (x + size / 2, y + size / 2), initial, font, BG, anchor="mm")
 
 
 def chevron(
@@ -390,11 +447,11 @@ def key_chip(
         cap_bg, cap_fg, label_fg = SURFACE_3, TEXT_CHIP, TEXT_DIM
     w = measure(key, cap_font) + 7
     rounded(draw, (x, y, x + w, y + height), 3, fill=cap_bg)
-    draw.text((x + w / 2, y + height / 2), key, font=cap_font, fill=cap_fg, anchor="mm")
+    draw_text(draw, (x + w / 2, y + height / 2), key, cap_font, cap_fg, anchor="mm")
     x += w
     if label:
         x += 3
-        draw.text((x, y + height / 2), label, font=label_font, fill=label_fg, anchor="lm")
+        draw_text(draw, (x, y + height / 2), label, label_font, label_fg, anchor="lm")
         x += measure(label, label_font)
     return x
 
@@ -440,7 +497,7 @@ def draw_tracked(
     draw: ImageDraw.ImageDraw,
     xy: tuple[float, float],
     text: str,
-    font: ImageFont.ImageFont,
+    font: PixelFont,
     fill=TEXT,
     spacing: float = 0.6,
 ) -> float:
@@ -448,12 +505,12 @@ def draw_tracked(
     x, y = xy
     start = x
     for ch in text:
-        draw.text((x, y), ch, font=font, fill=fill)
+        draw_text(draw, (x, y), ch, font, fill)
         x += measure(ch, font) + spacing
     return x - start
 
 
-def tracked_width(text: str, font: ImageFont.ImageFont, spacing: float = 0.6) -> float:
+def tracked_width(text: str, font: PixelFont, spacing: float = 0.6) -> float:
     return sum(measure(ch, font) + spacing for ch in text)
 
 
@@ -514,7 +571,7 @@ def status_chip(
     }.get(status, TEXT_FAINT)
     cy = y + height / 2
     draw.ellipse((x + 5, cy - 2.5, x + 10, cy + 2.5), fill=color)
-    draw.text((x + 14, cy), label, font=font, fill=TEXT_CHIP, anchor="lm")
+    draw_text(draw, (x + 14, cy), label, font, TEXT_CHIP, anchor="lm")
     return w
 
 
@@ -531,7 +588,7 @@ def tag(
     font = FONTS.get(7)
     w = measure(text, font) + 8
     rounded(draw, (x, y, x + w, y + height), 3, fill=bg)
-    draw.text((x + 4, y + height / 2), text, font=font, fill=fg, anchor="lm")
+    draw_text(draw, (x + 4, y + height / 2), text, font, fg, anchor="lm")
     return w
 
 
