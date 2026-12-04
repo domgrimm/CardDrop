@@ -9,6 +9,7 @@ from __future__ import annotations
 import errno
 import logging
 import os
+import re
 import select
 import struct
 import threading
@@ -104,6 +105,60 @@ CUSTOM_SYMBOLS = {
     217: '"', 231: ",", 232: ".", 233: "|",
 }
 
+# Keysym names as a kbd keymap file writes them (``keycode 92 = slash``).
+KEYSYM_CHARS = {
+    "exclam": "!", "at": "@", "numbersign": "#", "dollar": "$", "percent": "%",
+    "asciicircum": "^", "ampersand": "&", "asterisk": "*", "parenleft": "(",
+    "parenright": ")", "asciitilde": "~", "grave": "`", "underscore": "_",
+    "minus": "-", "plus": "+", "equal": "=", "bracketleft": "[",
+    "bracketright": "]", "braceleft": "{", "braceright": "}",
+    "semicolon": ";", "colon": ":", "apostrophe": "'", "quotedbl": '"',
+    "less": "<", "greater": ">", "backslash": "\\", "bar": "|",
+    "comma": ",", "period": ".", "slash": "/", "question": "?", "space": " ",
+}
+
+_KEYCODE_LINE = re.compile(r"^\s*keycode\s+(\d+)\s*=\s*(\S+)")
+
+#: Where Gh0st OS keeps the CardputerZero's map when nothing names one.
+DEFAULT_KEYMAP = "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map"
+
+
+def parse_keymap(text: str) -> dict[int, str]:
+    """Read ``keycode N = keysym`` lines into keycode -> character."""
+    mapping: dict[int, str] = {}
+    for line in text.splitlines():
+        match = _KEYCODE_LINE.match(line)
+        if not match:
+            continue
+        name = match.group(2)
+        char = KEYSYM_CHARS.get(name, name if len(name) == 1 else None)
+        if char is not None:
+            mapping[int(match.group(1))] = char
+    return mapping
+
+
+def load_keymap(env: Optional[dict] = None) -> dict[int, str]:
+    """The keymap the launcher names, or the CardputerZero's own.
+
+    The 46-key keyboard has no room for a symbol row, so Fn chords send
+    keycodes of their own: ``/`` is 92, not the 53 a PC keyboard sends, and 53
+    here is ``(``.  Guessing from a US layout types the wrong character, which
+    is why an address could not be typed.  The map is the authority.
+    """
+    environ = os.environ if env is None else env
+    for key in ("CARDROP_KEYMAP", "APPLAUNCH_LINUX_KEYBOARD_MAP"):
+        value = environ.get(key, "").strip()
+        if value:
+            try:
+                return parse_keymap(Path(value).read_text())
+            except OSError:
+                log.warning("cannot read keymap %s", value)
+    try:
+        return parse_keymap(Path(DEFAULT_KEYMAP).read_text())
+    except OSError:
+        return {}
+
+
 REPEATABLE = set(NAMES) | set(LETTERS) | set(DIGITS) | set(PUNCT) | set(CUSTOM_SYMBOLS)
 
 
@@ -121,9 +176,11 @@ class KeyEvent:
         return self.name or repr(self.char)
 
 
-def _key_name(code: int) -> str:
+def _key_name(code: int, keymap: Optional[dict] = None) -> str:
     if code in NAMES:
         return NAMES[code]
+    if keymap and code in keymap:
+        return keymap[code]
     if code in LETTERS:
         return LETTERS[code]
     if code in DIGITS:
@@ -135,8 +192,13 @@ def _key_name(code: int) -> str:
     return f"key{code}"
 
 
-def translate(code: int, shift: bool, caps: bool) -> Optional[str]:
+def translate(
+    code: int, shift: bool, caps: bool, keymap: Optional[dict] = None
+) -> Optional[str]:
     """Return the character produced by ``code`` with the given modifiers."""
+    if keymap and code in keymap:
+        # A symbol key carries its own code and is not shifted into existence.
+        return keymap[code]
     if code in CUSTOM_SYMBOLS:
         return CUSTOM_SYMBOLS[code]
     if code in LETTERS:
@@ -162,7 +224,8 @@ class KeyDecoder:
     the one holding the keyboard.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, keymap: Optional[dict] = None) -> None:
+        self.keymap = load_keymap() if keymap is None else keymap
         self.shift = False
         self.ctrl = False
         self.alt = False
@@ -198,8 +261,8 @@ class KeyDecoder:
     def event(self, code: int, repeat: bool = False) -> KeyEvent:
         return KeyEvent(
             code=code,
-            name=_key_name(code),
-            char=translate(code, self.shift, self.caps),
+            name=_key_name(code, self.keymap),
+            char=translate(code, self.shift, self.caps, self.keymap),
             shift=self.shift,
             ctrl=self.ctrl,
             alt=self.alt,
@@ -292,7 +355,7 @@ class InputReader(threading.Thread):
         if self._held is None or time.monotonic() < self._next_repeat:
             return
         code = self._held
-        if code not in REPEATABLE:
+        if code not in REPEATABLE and code not in self._decoder.keymap:
             self._held = None
             return
         self._next_repeat = time.monotonic() + 0.07

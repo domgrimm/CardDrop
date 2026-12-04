@@ -294,6 +294,50 @@ def test_shell_keys_decode_like_the_device() -> None:
     assert decoder.feed(31, 2).repeat is True
 
 
+CARDPUTER_KEYMAP = """
+# -- Row 4 ------------------------------
+keycode 26 = exclam            # 0xb7 -> !
+
+# -- Row 0 ------------------------------
+keycode 27 = at                # 0xb8 -> @
+keycode 53 = parenleft         # 0xbf -> (
+keycode 71 = minus             # 0xc4 -> -
+keycode 80 = colon             # 0xd2 -> :
+keycode 86 = backslash         # 0xc6 -> \\
+keycode 91 = period            # 0xe8 -> .
+keycode 92 = slash             # 0xc5 -> /
+"""
+
+
+def test_symbols_come_from_the_launcher_keymap() -> None:
+    """The 46-key keyboard sends its own codes for symbols.
+
+    A US layout reads keycode 92 as nothing and 53 as "/", where this board
+    means "/" and "(" — which is why a URL could not be typed.
+    """
+    mapping = keys.parse_keymap(CARDPUTER_KEYMAP)
+    assert mapping[92] == "/" and mapping[91] == "." and mapping[80] == ":"
+    assert mapping[26] == "!" and mapping[86] == "\\"
+
+    # The map wins over the built-in layout wherever the two disagree.
+    assert keys.translate(53, False, False) == "/"
+    assert keys.translate(53, False, False, mapping) == "("
+    assert keys.translate(92, False, False) is None
+    assert keys.translate(92, False, False, mapping) == "/"
+    assert keys._key_name(92, mapping) == "/"
+
+    # Letters and navigation are ordinary, and the map leaves them alone.
+    assert keys.translate(31, False, False, mapping) == "s"
+    assert keys._key_name(keys.KEY_ESC, mapping) == "esc"
+
+    decoder = keys.KeyDecoder(mapping)
+    typed = "".join(
+        decoder.feed(code, 1).char
+        for code in (35, 20, 20, 25, 80, 92, 92, 30)   # h t t p : / / a
+    )
+    assert typed == "http://a"
+
+
 def test_only_one_key_source_is_heard() -> None:
     """Both sources are opened; the first to speak is the only one listened to.
 

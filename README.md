@@ -109,9 +109,13 @@ the key that reaches it, so the letters are an accelerator you pick up rather
 than a prerequisite. From home, `T`, `F`, `P`, `R`, `V` (transfers), `A`
 (activity), `S` and `?` all still work directly.
 
-The Cardputer keyboard also produces `$`, `{}`, `~`, `|` and friends through its
-symbol row; both the standard US mapping and the TCA8418 symbol table are
-handled.
+Symbols come from the keyboard map the launcher names in
+`APPLAUNCH_LINUX_KEYBOARD_MAP`, falling back to
+`/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map`. The 46-key board has no
+symbol row, so each Fn chord sends a keycode of its own — `/` is 92 where a PC
+keyboard sends 53 — and reading them as a US layout types the wrong character.
+All 32, `!` through `~`, come from that file; the built-in US layout is only the
+fallback when there is no map to read.
 
 ## Configuration
 
@@ -176,7 +180,7 @@ python3 tests/custom_server.py https://drop.example.com/pairdrop
 ```
 carddrop/
 ├── fb.py        Linux framebuffer (RGB565) + optional numpy fast path
-├── input.py     evdev keyboard, US layout, custom symbol table, key repeat
+├── input.py     evdev keyboard, the launcher's keymap, key repeat
 ├── font.py      the 5x7 pixel face, in a 6x8 cell
 ├── gh0st.py     the Gh0st shell link (pause/resume)
 ├── ui.py        theme, text, drawing helpers
