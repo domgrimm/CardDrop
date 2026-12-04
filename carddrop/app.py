@@ -6,13 +6,14 @@ import asyncio
 import logging
 import signal
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
 from PIL import Image, ImageDraw
 
 from . import __version__, ui
+from . import clipboard
 from .config import Config, normalize_server
 from .fb import Display, find_panel
 from .gh0st import ShellLink, connect_shell
@@ -218,6 +219,24 @@ class App:
         self.toasts = items[-3:]
         self.dirty = True
 
+    def copy_text(self, text: str) -> None:
+        """Copy to the shared clipboard and say how it went.
+
+        The call leaves the process, so it runs off the loop; a frozen panel
+        would be a worse answer than a slow toast.
+        """
+        loop = self._loop
+
+        async def run() -> None:
+            ok, message = await asyncio.to_thread(clipboard.copy, text)
+            self.toast(message, "success" if ok else "error")
+
+        if loop is None:
+            ok, message = clipboard.copy(text)
+            self.toast(message, "success" if ok else "error")
+            return
+        loop.create_task(run())
+
     def push(self, screen: Screen) -> None:
         self.stack.append(self.screen)
         self.screen = screen
@@ -340,6 +359,24 @@ class App:
             return
         self.key_queue.put_nowait(ev)
 
+    #: Letters that move a selection, for a keyboard with no arrow keys.
+    NAV_LETTERS = {"k": "up", "j": "down"}
+
+    def _as_navigation(self, ev: KeyEvent, target: Screen) -> KeyEvent:
+        """Let K and J stand in for the arrows outside a text field.
+
+        The 46-key board has no arrow keys: they are Fn chords, which is a
+        two-handed reach for something as ordinary as moving down a list.
+        Nothing binds K or J to anything else, so outside a text field they
+        are free to mean what the arrows mean.
+        """
+        if target.takes_text or ev.ctrl or ev.alt:
+            return ev
+        name = self.NAV_LETTERS.get((ev.char or "").lower())
+        if name is None:
+            return ev
+        return replace(ev, name=name, char=None)
+
     def handle_key(self, ev: KeyEvent) -> None:
         if ev.ctrl and ev.name == "q":
             self.quit()
@@ -347,11 +384,8 @@ class App:
         if ev.name == "f12":
             self._screenshot_now()
             return
-        if self.modal is not None:
-            self.modal.on_key(ev)
-            self.dirty = True
-            return
-        self.screen.on_key(ev)
+        target = self.modal if self.modal is not None else self.screen
+        target.on_key(self._as_navigation(ev, target))
         self.dirty = True
 
     def _screenshot_now(self) -> None:

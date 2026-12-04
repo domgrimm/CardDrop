@@ -24,7 +24,8 @@ or any self-hosted PairDrop instance.
 - **Public rooms** with a 5-letter code for transfers across networks
 - **Files** — multi-select browser, incoming accept/decline prompt, progress,
   speed, ETA, unique filenames, partial-file cleanup, disk-space guard
-- **Text messages** with a compose screen and an activity log
+- **Text messages** with a compose screen, an activity log, and `C` to put a
+  received message on the clipboard every app on the device shares
 - **Display names**, custom server, download folder and auto-accept in Settings
 - **Reconnect** with backoff and responsive signaling keepalive
 - **TURN/STUN** support from the server's `rtc-config`
@@ -93,13 +94,15 @@ You can also run it straight from the source tree:
 
 | Screen | Keys |
 | --- | --- |
+| Any list | `↑`/`↓`, or `K`/`J` so no Fn chord is needed to move |
 | Home | `↑`/`↓` choose · `Enter` device actions · `M` or `Tab` menu · `Esc` quit |
-| Menu | `↑↓←→` choose · `Enter` run · or press the letter shown beside an action |
+| Menu | `↑↓←→` or `K`/`J`/`H`/`L` choose · `Enter` run · or press the letter beside an action |
 | Device actions | `F` send files · `T` message · `U` forget pairing · `D` disconnect · `Esc` close |
 | Message | type · `Enter` send · `Shift+Enter` new line · `Esc` cancel |
 | Files | `↑`/`↓` choose · `Space` pick · `Enter` open · `S` send · `U` up · `H` home · `D` Downloads · `.` hidden · `Esc` back |
 | Incoming files | `Enter`/`Y` accept · `N`/`Esc` decline |
 | Transfers | `↑`/`↓` choose · `Enter` details · `X` stop · `Esc` back |
+| Activity | `↑`/`↓` choose · `Enter` open · `C` copy to the clipboard · `Esc` back |
 | Settings | `↑`/`↓` choose · `Enter` change · `Esc` back |
 | Pairing | show a code, or `E` to type the other device's 6 digits |
 | Anywhere | `Ctrl+Q` quit · `F12` save a screenshot to `~` |
@@ -182,7 +185,8 @@ carddrop/
 ├── fb.py        Linux framebuffer (RGB565) + optional numpy fast path
 ├── input.py     evdev keyboard, the launcher's keymap, key repeat
 ├── font.py      the 5x7 pixel face, in a 6x8 cell
-├── gh0st.py     the Gh0st shell link (pause/resume)
+├── gh0st.py     the Gh0st shell link (pause/resume, keys)
+├── clipboard.py the shared clipboard, over session D-Bus
 ├── ui.py        theme, text, drawing helpers
 ├── screens.py   home, peer sheet, text, file browser, prompts, transfers,
 │                activity, settings, pairing, rooms, help
@@ -232,8 +236,8 @@ Screenshots land in `~/carddrop-shots/`.
 
 - PairDrop's optional WebSocket fallback (for browsers without WebRTC) is not
   implemented; the client always uses WebRTC.
-- No clipboard integration or received-image preview. The activity log opens
-  long text in a scrollable viewer.
+- No received-image preview. The activity log opens long text in a scrollable
+  viewer, and `C` copies it to the device's shared clipboard.
 - The QR code on the home screen encodes the server URL only, up to 134 bytes;
   a longer URL falls back to printing the address.
 - No Windows/macOS native build; this targets Linux fbdev/evdev.

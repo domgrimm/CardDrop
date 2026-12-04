@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 from PIL import Image, ImageDraw
 
 from carddrop import input as keys
+from carddrop.input import KeyEvent
 from carddrop import qr
 from carddrop import ui
 from carddrop.config import Config, normalize_server
@@ -362,6 +363,61 @@ def test_only_one_key_source_is_heard() -> None:
     while not app.key_queue.empty():
         queued.append(app.key_queue.get_nowait())
     assert [e.char for e in queued] == ["s", "s"]
+
+
+def test_letters_stand_in_for_the_arrows() -> None:
+    """The board has no arrow keys, so K and J move outside a text field."""
+    from carddrop.app import App
+    from carddrop.config import Config
+    from carddrop.screens import EditScreen, SettingsScreen
+
+    app = App(Config(), headless=True, no_input=True)
+    settings = SettingsScreen(app)
+    editing = EditScreen(app, "Display name", "Cardputer", lambda v: None)
+
+    def through(screen, char):
+        return app._as_navigation(KeyEvent(code=0, name=char, char=char), screen)
+
+    assert through(settings, "k").name == "up"
+    assert through(settings, "j").name == "down"
+    assert through(settings, "J").name == "down"
+    # A letter that moves must not also arrive as a letter.
+    assert through(settings, "k").char is None
+    # Anything else is left alone, and a text field keeps every letter.
+    assert through(settings, "s").name == "s"
+    assert through(editing, "k").name == "k" and through(editing, "k").char == "k"
+
+
+def test_clipboard_builds_a_set_call() -> None:
+    from carddrop import clipboard
+
+    argv = clipboard._dbus_send(b"hi")
+    assert argv[0] == "dbus-send"
+    # Without this it exits 0 whatever the service answers, so a refused copy
+    # would be reported as a copied one.
+    assert "--print-reply" in argv
+    assert "/org/gh0st/Clipboard" in argv
+    assert "org.gh0st.Clipboard.Set" in argv
+    assert argv[-1] == "array:byte:104,105"
+    assert f"string:{clipboard.MIME}" in argv
+
+    argv = clipboard._busctl(b"hi")
+    assert argv[:2] == ["busctl", "--user"] and argv[-3:] == ["2", "104", "105"]
+
+    assert clipboard.copy("") == (False, "Nothing to copy")
+    too_long = "x" * (clipboard.MAX_BYTES + 1)
+    assert clipboard.copy(too_long) == (False, "Too long for the clipboard")
+
+    # The one refusal worth explaining: the shell gives the clipboard to
+    # whatever is on the panel.
+    # Both tools phrase the same refusal differently.
+    assert "in front" in clipboard._explain(
+        "Error org.freedesktop.DBus.Error.AccessDenied: only the app in front may"
+    )
+    assert "in front" in clipboard._explain("Call failed: Access denied")
+    assert "No clipboard" in clipboard._explain(
+        "Error org.freedesktop.DBus.Error.ServiceUnknown: name was not provided"
+    )
 
 
 def test_pixel_font_covers_what_the_ui_draws() -> None:

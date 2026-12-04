@@ -40,6 +40,9 @@ FOOTER_Y = 152
 
 
 class Screen:
+    #: True where every key is content, so none may be read as navigation.
+    takes_text = False
+
     def __init__(self, app: "App") -> None:
         self.app = app
         self.sel = 0
@@ -550,9 +553,9 @@ class MenuScreen(Screen):
             self.sel = max(0, self.sel - self.COLS)
         elif ev.name == "down":
             self.sel = min(len(items) - 1, self.sel + self.COLS)
-        elif ev.name == "left":
+        elif ev.name == "left" or ch == "h":
             self.sel = max(0, self.sel - 1)
-        elif ev.name == "right":
+        elif ev.name == "right" or ch == "l":
             self.sel = min(len(items) - 1, self.sel + 1)
         elif ev.name in ("enter", "space"):
             self._run(self.sel)
@@ -762,6 +765,7 @@ class PeerMenuScreen(Screen):
 
 
 class TextScreen(Screen):
+    takes_text = True
     def __init__(self, app: "App", peer: PeerConnection) -> None:
         super().__init__(app)
         self.peer = peer
@@ -1488,6 +1492,16 @@ class ActivityScreen(Screen):
                 self.app.push(TextViewerScreen(self.app, "Message", item.peer, item.text))
             elif item.path:
                 self.app.toast(str(item.path), "info")
+        elif (ev.char or "").lower() == "c" and rows:
+            # A message is usually wanted somewhere else, so copying it should
+            # not need opening it first.
+            item = rows[self.sel]
+            if item.kind == "text":
+                self.app.copy_text(item.text)
+            elif item.path:
+                self.app.copy_text(str(item.path))
+            else:
+                self.app.toast("Nothing to copy here", "info")
         elif ev.name == "esc":
             self.app.pop()
 
@@ -1538,7 +1552,7 @@ class ActivityScreen(Screen):
                 )
         draw_footer(
             draw,
-            [("↑↓", "choose"), ("↵", "Open", "primary")],
+            [("↑↓", "choose"), ("↵", "Open", "primary"), ("C", "Copy")],
             right=("Esc", "Back"),
         )
 
@@ -1554,6 +1568,8 @@ class TextViewerScreen(Screen):
     def on_key(self, ev: KeyEvent) -> None:
         if ev.name == "esc":
             self.app.pop()
+        elif (ev.char or "").lower() == "c":
+            self.app.copy_text(self.text)
         elif ev.name in ("up", "down"):
             self.scroll = max(0, min(len(self.lines) - 1, self.scroll + (-1 if ev.name == "up" else 1)))
         elif ev.name in ("pageup", "pagedown"):
@@ -1580,7 +1596,10 @@ class TextViewerScreen(Screen):
                 ui.TEXT_FAINT,
                 anchor="rb",
             )
-        draw_footer(draw, [("↑↓", "scroll")], right=("Esc", "Back"))
+        items = [("C", "Copy", "primary")]
+        if len(self.lines) > 9:
+            items.insert(0, ("↑↓", "scroll"))
+        draw_footer(draw, items, right=("Esc", "Back"))
 
 
 # ---------------------------------------------------------------------------
@@ -2003,12 +2022,12 @@ class RoomsScreen(Screen):
 
 class HelpScreen(Screen):
     LINES = [
+        ("Lists", "K and J move, no Fn · arrows work too"),
         ("Menu", "M or Tab — every action, with its key"),
-        ("Home", "↑↓ choose · Enter opens the device"),
-        ("Send", "F files · T message"),
-        ("Go to", "P pair · R room · V transfers · A activity"),
-        ("Files", "Space picks · S sends · U up · H home · D Downloads"),
-        ("Text", "Shift+Enter adds a new line"),
+        ("Home", "Enter opens a device · T message · F files"),
+        ("Go to", "P pair · R room · V transfers · A log"),
+        ("Files", "Space picks · S sends · U up · H home"),
+        ("Messages", "C copies one · Shift+Enter new line"),
         ("Anywhere", "Esc back · Ctrl+Q quit · F12 screenshot"),
         ("Server", "Any PairDrop instance, in Settings"),
     ]
@@ -2055,6 +2074,7 @@ class AboutScreen(Screen):
 
 
 class EditScreen(Screen):
+    takes_text = True
     def __init__(
         self,
         app: "App",
