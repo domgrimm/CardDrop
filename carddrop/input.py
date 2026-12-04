@@ -7,6 +7,7 @@ it directly so the app has no Python package dependency on the device.
 from __future__ import annotations
 
 import errno
+import logging
 import os
 import select
 import struct
@@ -15,6 +16,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
+
+log = logging.getLogger("carddrop.input")
 
 
 # --------------------------------------------------------------------------
@@ -151,6 +154,59 @@ def translate(code: int, shift: bool, caps: bool) -> Optional[str]:
     return None
 
 
+class KeyDecoder:
+    """Raw evdev codes in, :class:`KeyEvent` out, with the modifiers tracked.
+
+    Both key sources decode the same way: the keyboard device we open
+    ourselves, and the ``key`` messages the Gh0st shell forwards when it is
+    the one holding the keyboard.
+    """
+
+    def __init__(self) -> None:
+        self.shift = False
+        self.ctrl = False
+        self.alt = False
+        self.caps = False
+
+    def feed(self, code: int, value: int) -> Optional[KeyEvent]:
+        """Return the event for one evdev key report, or None for a modifier."""
+        if value == 0:
+            if code in (KEY_LEFTSHIFT, KEY_RIGHTSHIFT):
+                self.shift = False
+            elif code in (KEY_LEFTCTRL, KEY_RIGHTCTRL):
+                self.ctrl = False
+            elif code in (KEY_LEFTALT, KEY_RIGHTALT):
+                self.alt = False
+            return None
+
+        if code in (KEY_LEFTSHIFT, KEY_RIGHTSHIFT):
+            self.shift = True
+            return None
+        if code in (KEY_LEFTCTRL, KEY_RIGHTCTRL):
+            self.ctrl = True
+            return None
+        if code in (KEY_LEFTALT, KEY_RIGHTALT):
+            self.alt = True
+            return None
+        if code == KEY_CAPSLOCK:
+            if value == 1:
+                self.caps = not self.caps
+            return None
+
+        return self.event(code, repeat=value == 2)
+
+    def event(self, code: int, repeat: bool = False) -> KeyEvent:
+        return KeyEvent(
+            code=code,
+            name=_key_name(code),
+            char=translate(code, self.shift, self.caps),
+            shift=self.shift,
+            ctrl=self.ctrl,
+            alt=self.alt,
+            repeat=repeat,
+        )
+
+
 class InputReader(threading.Thread):
     def __init__(
         self,
@@ -164,10 +220,8 @@ class InputReader(threading.Thread):
         self.path = path or find_keyboard()
         self._stop = threading.Event()
         self._fd: Optional[int] = None
-        self._shift = False
-        self._ctrl = False
-        self._alt = False
-        self._caps = False
+        self._decoder = KeyDecoder()
+        self._saw_event = False
         self._held: Optional[int] = None
         self._next_repeat = 0.0
         self._buffer = b""
@@ -179,9 +233,11 @@ class InputReader(threading.Thread):
         try:
             self._fd = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK)
         except OSError as exc:
+            log.warning("cannot open %s: %s", self.path, exc.strerror)
             if self.on_error:
                 self.on_error(f"Keyboard unavailable: {exc.strerror}")
             return
+        log.info("reading %s", self.path)
 
         try:
             while not self._stop.is_set():
@@ -207,6 +263,11 @@ class InputReader(threading.Thread):
 
     def _parse(self) -> None:
         size = 24
+        if self._buffer and not self._saw_event:
+            # Opening a grabbed device succeeds and then reads nothing, so the
+            # first byte that arrives is worth saying out loud.
+            self._saw_event = True
+            log.info("first event from %s", self.path)
         while len(self._buffer) >= size:
             sec, usec, etype, code, value = struct.unpack("<qqHHI", self._buffer[:size])
             self._buffer = self._buffer[size:]
@@ -215,44 +276,12 @@ class InputReader(threading.Thread):
             self._handle(code, value)
 
     def _handle(self, code: int, value: int) -> None:
-        if value == 0:
-            if code in (KEY_LEFTSHIFT, KEY_RIGHTSHIFT):
-                self._shift = False
-            elif code in (KEY_LEFTCTRL, KEY_RIGHTCTRL):
-                self._ctrl = False
-            elif code in (KEY_LEFTALT, KEY_RIGHTALT):
-                self._alt = False
-            if self._held == code:
-                self._held = None
+        if value == 0 and self._held == code:
+            self._held = None
+        ev = self._decoder.feed(code, value)
+        if ev is None:
             return
-
-        pressed = value == 1
-        if code in (KEY_LEFTSHIFT, KEY_RIGHTSHIFT):
-            self._shift = True
-            return
-        if code in (KEY_LEFTCTRL, KEY_RIGHTCTRL):
-            self._ctrl = True
-            return
-        if code in (KEY_LEFTALT, KEY_RIGHTALT):
-            self._alt = True
-            return
-        if code == KEY_CAPSLOCK:
-            if pressed:
-                self._caps = not self._caps
-            return
-
-        ev = KeyEvent(
-            code=code,
-            name=_key_name(code),
-            char=translate(code, self._shift, self._caps),
-            shift=self._shift,
-            ctrl=self._ctrl,
-            alt=self._alt,
-            repeat=value == 2,
-        )
-        # Ignore presses of keys we do not use at all, but pass F-keys and
-        # navigation keys through so screens can offer extra shortcuts.
-        if pressed:
+        if value == 1:
             self._held = code
             self._next_repeat = time.monotonic() + 0.45
         elif value == 2:
@@ -266,17 +295,8 @@ class InputReader(threading.Thread):
         if code not in REPEATABLE:
             self._held = None
             return
-        ev = KeyEvent(
-            code=code,
-            name=_key_name(code),
-            char=translate(code, self._shift, self._caps),
-            shift=self._shift,
-            ctrl=self._ctrl,
-            alt=self._alt,
-            repeat=True,
-        )
         self._next_repeat = time.monotonic() + 0.07
-        self.on_key(ev)
+        self.on_key(self._decoder.event(code, repeat=True))
 
 
 def find_keyboard() -> str:

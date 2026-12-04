@@ -43,13 +43,17 @@ class ShellLink:
         sock: socket.socket,
         on_pause: Callable[[], None],
         on_resume: Callable[[], None],
+        on_key: Optional[Callable[[int, int], None]] = None,
     ) -> None:
         self._sock = sock
         self._on_pause = on_pause
         self._on_resume = on_resume
+        self._on_key = on_key
         self._closed = False
         #: Set once the shell has told us we are in the background.
         self.paused = False
+        #: What the shell said it can do, from its own hello.
+        self.offers: set[str] = set()
 
     # ------------------------------------------------------------- outgoing
 
@@ -64,9 +68,16 @@ class ShellLink:
             self._closed = True
 
     def hello(self) -> None:
-        """Announce ourselves.  We read the keyboard device ourselves, so we
-        do not ask the shell for ``keys``."""
-        self.send("hello", PROTOCOL)
+        """Announce ourselves and ask for keys.
+
+        Asking matters more than it looks.  The shell holds the keyboard while
+        an app is in front, and an app that says nothing is left to open the
+        device itself and hope the shell has let go.  ``keys`` instead has the
+        shell forward every press over this socket, which works whether or not
+        it is holding the device.  If it does not offer ``keys`` we fall back
+        to reading the device, so nothing is lost by asking.
+        """
+        self.send("hello", PROTOCOL, "keys")
 
     def toast(self, text: str) -> None:
         """Ask the shell to show a line over whatever is in front."""
@@ -112,7 +123,14 @@ class ShellLink:
             self.paused = False
             self._on_resume()
         elif verb == "hello":
+            self.offers = {a for a in args[1:] if a}
             log.info("shell: hello %s", " ".join(args))
+        elif verb == "key":
+            if self._on_key is not None and len(args) >= 2:
+                try:
+                    self._on_key(int(args[0]), int(args[1]))
+                except ValueError:
+                    log.debug("shell: unreadable key %s", args)
         else:
             log.debug("shell: ignoring %s", verb)
 
@@ -129,6 +147,7 @@ class ShellLink:
 def connect_shell(
     on_pause: Callable[[], None],
     on_resume: Callable[[], None],
+    on_key: Optional[Callable[[int, int], None]] = None,
     env: Optional[dict] = None,
 ) -> Optional[ShellLink]:
     """Return a :class:`ShellLink` on Gh0st OS, or ``None`` anywhere else."""
@@ -141,7 +160,7 @@ def connect_shell(
         log.info("GH0ST_SHELL_FD=%s is not usable: %s", raw, exc)
         return None
     sock.setblocking(False)
-    link = ShellLink(sock, on_pause, on_resume)
+    link = ShellLink(sock, on_pause, on_resume, on_key)
     link.hello()
     log.info("shell link open on fd %s", raw)
     return link

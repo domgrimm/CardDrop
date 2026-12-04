@@ -16,7 +16,7 @@ from . import __version__, ui
 from .config import Config, normalize_server
 from .fb import Display, find_panel
 from .gh0st import ShellLink, connect_shell
-from .input import InputReader, KeyEvent
+from .input import InputReader, KeyDecoder, KeyEvent
 from .pairdrop import PairDropClient, Transfer
 from .screens import (
     ActivityScreen,
@@ -81,6 +81,9 @@ class App:
         self.shell: Optional[ShellLink] = None
         #: True while the Gh0st shell has us in the background.
         self.paused = False
+        #: Whichever of the two key sources spoke first; the other is ignored.
+        self.key_source: Optional[str] = None
+        self._shell_keys = KeyDecoder()
         self._last_render = 0.0
         self._activity_transfers: set[int] = set()
         self._last_status = "offline"
@@ -206,12 +209,12 @@ class App:
         self.unread = 0
         self.dirty = True
 
-    def toast(self, text: str, kind: str = "info") -> None:
+    def toast(self, text: str, kind: str = "info", seconds: float = 3.5) -> None:
         text = plain_label(text).strip()
         if not text:
             return
         items = [t for t in self.toasts if t[0] > time.monotonic()]
-        items.append((time.monotonic() + 3.5, text, kind))
+        items.append((time.monotonic() + seconds, text, kind))
         self.toasts = items[-3:]
         self.dirty = True
 
@@ -310,7 +313,28 @@ class App:
     def _key_from_thread(self, ev: KeyEvent) -> None:
         loop = self._loop
         if loop is not None:
-            loop.call_soon_threadsafe(self.key_queue.put_nowait, ev)
+            loop.call_soon_threadsafe(self._accept_key, "keyboard", ev)
+
+    def _key_from_shell(self, code: int, value: int) -> None:
+        """A press the Gh0st shell forwarded, because it holds the keyboard."""
+        ev = self._shell_keys.feed(code, value)
+        if ev is not None:
+            self._accept_key("shell", ev)
+
+    def _accept_key(self, source: str, ev: KeyEvent) -> None:
+        """Take keys from one source only.
+
+        Both sources are opened, because which one works depends on whether
+        the shell is holding the keyboard, and that is not something we can
+        ask.  The first to deliver wins, so a device that answers both does
+        not type everything twice.
+        """
+        if self.key_source is None:
+            self.key_source = source
+            log.info("keys are coming from the %s", source)
+        elif source != self.key_source:
+            return
+        self.key_queue.put_nowait(ev)
 
     def handle_key(self, ev: KeyEvent) -> None:
         if ev.ctrl and ev.name == "q":
@@ -383,10 +407,26 @@ class App:
         self.input = InputReader(
             self._key_from_thread,
             path=self.input_path,
-            on_error=lambda message: self.toast(message, "error"),
+            on_error=self._on_input_error,
         )
         self.input.start()
         log.info("keyboard %s", self.input.path)
+
+    def _on_input_error(self, message: str) -> None:
+        """A keyboard that never opens is worth saying out loud and leaving up.
+
+        If the shell is forwarding keys we are fine and the line would be a
+        lie, so it waits long enough to find out.
+        """
+        log.warning("%s", message)
+
+        def announce() -> None:
+            if self.key_source is None:
+                self.toast(f"{message} — nothing will respond", "error", seconds=600)
+
+        loop = self._loop
+        if loop is not None:
+            loop.call_later(2.0, announce)
 
     def _stop_input(self) -> None:
         if self.input is not None:
@@ -425,7 +465,9 @@ class App:
         # Say hello before opening the keyboard: until the shell knows we read
         # the device ourselves it keeps the device grabbed.
         if not self.headless:
-            self.shell = connect_shell(self._on_shell_pause, self._on_shell_resume)
+            self.shell = connect_shell(
+                self._on_shell_pause, self._on_shell_resume, self._key_from_shell
+            )
             if self.shell is not None:
                 loop.add_reader(self.shell.fileno(), self.shell.on_readable)
         self._start_input()

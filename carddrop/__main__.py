@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
 import sys
 from pathlib import Path
+from typing import Optional
 
 from . import __version__
 from .app import App
@@ -32,12 +34,44 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _log_file() -> Optional[Path]:
+    """Keep the last run's log where it can be read back.
+
+    Started from the launcher there is no terminal to watch, so this is the
+    only way to find out afterwards which keyboard the app opened or what the
+    shell said.  One run, one file, overwritten each time.
+    """
+    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "carddrop"
+    try:
+        cache.mkdir(parents=True, exist_ok=True)
+        return cache / "last-run.log"
+    except OSError:
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    path = _log_file()
+    if path is not None:
+        try:
+            handlers.append(logging.FileHandler(path, mode="w"))
+        except OSError:
+            pass
     logging.basicConfig(
         level=getattr(logging, args.log_level.upper(), logging.INFO),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=handlers,
     )
+    log = logging.getLogger("carddrop")
+    log.info("CardDrop %s starting", __version__)
+    for key in (
+        "GH0ST_SHELL_FD",
+        "APPLAUNCH_LINUX_KEYBOARD_DEVICE",
+        "LV_LINUX_KEYBOARD_DEVICE",
+        "APPLAUNCH_LINUX_FBDEV_DEVICE",
+    ):
+        log.info("env %s=%s", key, os.environ.get(key, "<unset>"))
     config = Config.load()
     if args.server:
         config.server = normalize_server(args.server)

@@ -237,14 +237,25 @@ def test_shell_link_speaks_the_gh0st_protocol() -> None:
 
     shell, ours = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     events = []
+    pressed = []
     link = gh0st.connect_shell(
         lambda: events.append("pause"),
         lambda: events.append("resume"),
+        lambda code, value: pressed.append((code, value)),
         env={"GH0ST_SHELL_FD": str(ours.detach())},
     )
     assert link is not None
-    # Hello goes out as the link opens, so the shell stops holding the keyboard.
-    assert shell.recv(64) == b"hello\t5"
+    # Hello goes out as the link opens, and asks for keys: the shell is often
+    # the one holding the keyboard.
+    assert shell.recv(64) == b"hello\t5\tkeys"
+
+    shell.send(b"hello\t5\tbar\tkeys")
+    link.on_readable()
+    assert "keys" in link.offers
+
+    shell.send(b"key\t31\t1")
+    link.on_readable()
+    assert pressed == [(31, 1)]
 
     shell.send(b"pause")
     link.on_readable()
@@ -266,6 +277,21 @@ def test_shell_link_speaks_the_gh0st_protocol() -> None:
 
     link.close()
     shell.close()
+
+
+def test_shell_keys_decode_like_the_device() -> None:
+    """A code forwarded by the shell has to become the same event as one read
+    straight from the keyboard, modifiers included."""
+    from carddrop.input import KeyDecoder
+
+    decoder = KeyDecoder()
+    assert decoder.feed(keys.KEY_LEFTSHIFT, 1) is None      # modifiers are state
+    event = decoder.feed(31, 1)                             # 's'
+    assert event is not None and event.char == "S" and event.shift
+    assert decoder.feed(31, 0) is None                      # a release is not an event
+    decoder.feed(keys.KEY_LEFTSHIFT, 0)
+    assert decoder.feed(31, 1).char == "s"
+    assert decoder.feed(31, 2).repeat is True
 
 
 def test_pixel_font_covers_what_the_ui_draws() -> None:
