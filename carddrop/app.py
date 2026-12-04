@@ -332,6 +332,10 @@ class App:
         if self.key_source is None:
             self.key_source = source
             log.info("keys are coming from the %s", source)
+            if source == "shell":
+                # The shell has the device and is handing us the presses, so
+                # our own open on it will never read anything.  Let it go.
+                self._stop_input()
         elif source != self.key_source:
             return
         self.key_queue.put_nowait(ev)
@@ -403,6 +407,8 @@ class App:
     def _start_input(self) -> None:
         """Open the keyboard.  A reader is a thread, so resuming makes a new one."""
         if self.no_input or self.headless or self.input is not None:
+            return
+        if self.key_source == "shell":
             return
         self.input = InputReader(
             self._key_from_thread,

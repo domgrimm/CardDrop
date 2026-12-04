@@ -33,8 +33,9 @@ or any self-hosted PairDrop instance.
 - Keyboard-only UI designed for 320×170, drawn in the same 5×7 pixel font
   OpenCard uses on this panel, with a key bar that names the action rather than
   the key ("Send to Blue Fox", not "Enter")
-- Speaks the Gh0st shell link, so the launcher hands over the keyboard and the
-  app lets go of it when it is sent to the back
+- Speaks the Gh0st shell link: the shell keeps the keyboard grabbed and
+  forwards each press over the link, and the app lets go of what it holds when
+  it is sent to the back
 
 ## Install on the CardputerZero
 

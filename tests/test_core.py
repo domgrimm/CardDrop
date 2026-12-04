@@ -294,6 +294,32 @@ def test_shell_keys_decode_like_the_device() -> None:
     assert decoder.feed(31, 2).repeat is True
 
 
+def test_only_one_key_source_is_heard() -> None:
+    """Both sources are opened; the first to speak is the only one listened to.
+
+    On the device the shell holds the keyboard and forwards presses, so our
+    own open on it reads nothing.  Where it does read, the shell is not
+    sending, and either way the keys must not arrive twice.
+    """
+    from carddrop.app import App
+    from carddrop.config import Config
+    from carddrop.input import KeyEvent
+
+    app = App(Config(), headless=True, no_input=True)
+    shell_key = KeyEvent(code=31, name="s", char="s")
+    device_key = KeyEvent(code=33, name="f", char="f")
+
+    app._accept_key("shell", shell_key)
+    assert app.key_source == "shell"
+    app._accept_key("keyboard", device_key)   # ignored: the shell got there first
+    app._accept_key("shell", shell_key)
+
+    queued = []
+    while not app.key_queue.empty():
+        queued.append(app.key_queue.get_nowait())
+    assert [e.char for e in queued] == ["s", "s"]
+
+
 def test_pixel_font_covers_what_the_ui_draws() -> None:
     """Every character any screen prints must have a glyph of its own."""
     from carddrop import font
