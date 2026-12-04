@@ -95,23 +95,28 @@ You can also run it straight from the source tree:
 
 | Screen | Keys |
 | --- | --- |
-| Any list | `↑`/`↓`, or `K`/`J` so no Fn chord is needed to move |
-| Home | `↑`/`↓` choose · `Enter` device actions · `M` or `Tab` menu · `Esc` quit |
-| Menu | `↑↓←→` or `K`/`J`/`H`/`L` choose · `Enter` run · or press the letter beside an action |
-| Device actions | `F` send files · `T` message · `U` forget pairing · `D` disconnect · `Esc` close |
+| Moving | `F` `X` `Z` `C` — the arrows printed on those caps, without Fn |
+| Home | `Enter` device actions · `S` send files · `T` message · `M` or `Tab` menu · `Esc` quit |
+| Menu | `F` `X` `Z` `C` choose · `Enter` run · or press the letter beside an action |
+| Device actions | `S` send files · `T` message · `U` forget pairing · `D` disconnect · `Esc` close |
 | Message | type · `Ctrl+V` paste · `Enter` send · `Shift+Enter` new line · `Esc` cancel |
-| Files | `↑`/`↓` choose · `Space` pick · `Enter` open · `S` send · `U` up · `H` home · `D` Downloads · `.` hidden · `Esc` back |
+| Files | `Space` pick · `Enter` open · `S` send · `U` up · `H` home · `D` Downloads · `.` hidden · `Esc` back |
 | Incoming files | `Enter`/`Y` accept · `N`/`Esc` decline |
-| Transfers | `↑`/`↓` choose · `Enter` details · `X` stop · `Esc` back |
-| Activity | `↑`/`↓` choose · `Enter` open · `C` copy to the clipboard · `Esc` back |
-| Settings | `↑`/`↓` choose · `Enter` change · `Esc` back |
+| Transfers | `Enter` details · `K` stop · `Esc` back |
+| Activity | `Enter` open · `Ctrl+C` copy to the clipboard · `Esc` back |
+| Settings | `O` from home · `Enter` change · `Esc` back |
 | Pairing | show a code, or `E` to type the other device's 6 digits |
 | Anywhere | `Ctrl+Q` quit · `F12` save a screenshot to `~` |
 
 Nothing has to be memorised: **`M` opens a menu** that lists every action with
 the key that reaches it, so the letters are an accelerator you pick up rather
-than a prerequisite. From home, `T`, `F`, `P`, `R`, `V` (transfers), `A`
-(activity), `S` and `?` all still work directly.
+than a prerequisite. From home, `S`, `T`, `P`, `R`, `V` (transfers), `A`
+(activity), `O` (settings) and `?` all still work directly.
+
+`F`, `X`, `Z` and `C` are the four keys the Cardputer prints `↑` `↓` `←` `→`
+on. The board has no arrow keys of its own — they are Fn chords, and so is
+every symbol — so outside a text field those letters move the selection
+without the chord. That is why sending files is `S` and settings is `O`.
 
 Symbols come from the keyboard map the launcher names in
 `APPLAUNCH_LINUX_KEYBOARD_MAP`, falling back to

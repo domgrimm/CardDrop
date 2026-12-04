@@ -386,16 +386,16 @@ class App:
             return
         self.key_queue.put_nowait(ev)
 
-    #: Letters that move a selection, for a keyboard with no arrow keys.
-    NAV_LETTERS = {"k": "up", "j": "down"}
+    #: The keys the Cardputer prints its arrows on, as the arrows themselves.
+    NAV_LETTERS = {"f": "up", "z": "left", "x": "down", "c": "right"}
 
     def _as_navigation(self, ev: KeyEvent, target: Screen) -> KeyEvent:
-        """Let K and J stand in for the arrows outside a text field.
+        """Let F, Z, X and C move, the way the keycaps say they do.
 
-        The 46-key board has no arrow keys: they are Fn chords, which is a
-        two-handed reach for something as ordinary as moving down a list.
-        Nothing binds K or J to anything else, so outside a text field they
-        are free to mean what the arrows mean.
+        The board has no arrow keys.  The arrows are printed on F, Z, X and C
+        and reached with Fn, so outside a text field those four letters mean
+        what the caps promise without the chord.  It costs the four letters as
+        shortcuts, which is why Send files sits on S and Settings on O.
         """
         if target.takes_text or ev.ctrl or ev.alt:
             return ev

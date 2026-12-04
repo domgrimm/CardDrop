@@ -229,13 +229,13 @@ class HomeScreen(Screen):
             self.app.set_modal(PeerMenuScreen(self.app, peers[self.sel]))
         elif ch == "t":
             self._peer_action("text")
-        elif ch == "f":
+        elif ch == "s":
             self._peer_action("files")
         elif ch == "p":
             self.app.push(PairScreen(self.app))
         elif ch == "r":
             self.app.push(RoomsScreen(self.app))
-        elif ch == "s":
+        elif ch == "o":
             self.app.push(SettingsScreen(self.app))
         elif ch == "a":
             self.app.show_activity()
@@ -293,7 +293,7 @@ class HomeScreen(Screen):
                 draw_footer(
                     draw,
                     [("M", "Menu", "primary"), ("P", "Pair with a code")],
-                    right=("S", "Server"),
+                    right=("O", "Server"),
                 )
             elif self.app.client.status == "connecting":
                 empty_state(
@@ -303,7 +303,7 @@ class HomeScreen(Screen):
                     y=62,
                     spinner_phase=time.monotonic(),
                 )
-                draw_footer(draw, [("S", "Change server")], right=("M", "Menu"))
+                draw_footer(draw, [("O", "Change server")], right=("M", "Menu"))
             else:
                 empty_state(
                     draw,
@@ -315,7 +315,7 @@ class HomeScreen(Screen):
                     y=60,
                     color=ui.RED,
                 )
-                draw_footer(draw, [("S", "Change server")], right=("M", "Menu"))
+                draw_footer(draw, [("O", "Change server")], right=("M", "Menu"))
             return
 
         for row, peer in enumerate(peers[self.scroll : self.scroll + self.VISIBLE]):
@@ -344,7 +344,7 @@ class HomeScreen(Screen):
         draw_footer(
             draw,
             [
-                ("KJ", "choose"),
+                ("FX", "choose"),
                 ("↵", ui.fit(f"Send to {name}", ui.FONTS.get(8, True), 120), "primary"),
                 ("T", "Message"),
             ],
@@ -478,7 +478,7 @@ class MenuScreen(Screen):
         secrets = len(app.config.room_secrets)
         target = self.peer.info.display_name if self.peer else ""
         return [
-            ("F", "Send files", f"to {target}" if target else "No device yet", self._files, bool(self.peer)),
+            ("S", "Send files", f"to {target}" if target else "No device yet", self._files, bool(self.peer)),
             ("T", "Send a message", f"to {target}" if target else "No device yet", self._text, bool(self.peer)),
             ("P", "Pair a device", "6-digit code", self._pair, True),
             ("R", "Join a room", "5-letter code", self._room, True),
@@ -496,7 +496,7 @@ class MenuScreen(Screen):
                 self._activity,
                 True,
             ),
-            ("S", "Settings", f"{secrets} paired" if secrets else "Name, server, files", self._settings, True),
+            ("O", "Settings", f"{secrets} paired" if secrets else "Name, server, files", self._settings, True),
             ("?", "Help & keys", "Every shortcut", self._help, True),
         ]
 
@@ -553,9 +553,9 @@ class MenuScreen(Screen):
             self.sel = max(0, self.sel - self.COLS)
         elif ev.name == "down":
             self.sel = min(len(items) - 1, self.sel + self.COLS)
-        elif ev.name == "left" or ch == "h":
+        elif ev.name == "left":
             self.sel = max(0, self.sel - 1)
-        elif ev.name == "right" or ch == "l":
+        elif ev.name == "right":
             self.sel = min(len(items) - 1, self.sel + 1)
         elif ev.name in ("enter", "space"):
             self._run(self.sel)
@@ -617,7 +617,7 @@ class MenuScreen(Screen):
         draw_footer(
             draw,
             [
-                ("KJHL", "choose"),
+                ("FXZC", "choose"),
                 ("↵", ui.fit(items[self.sel][1], ui.FONTS.get(8, True), 120), "primary"),
             ],
             right=("Esc", "Back"),
@@ -637,7 +637,7 @@ class PeerMenuScreen(Screen):
     def actions(self):
         """Most-used first; the destructive ones sit at the bottom."""
         rows = [
-            ("F", "Send files", self._files, ui.TEXT),
+            ("S", "Send files", self._files, ui.TEXT),
             ("T", "Send a message", self._text, ui.TEXT),
         ]
         if self.peer.info.paired:
@@ -752,7 +752,7 @@ class PeerMenuScreen(Screen):
         draw_footer(
             draw,
             [
-                ("KJ", "choose"),
+                ("FX", "choose"),
                 ("↵", ui.fit(rows[self.sel][1], ui.FONTS.get(8, True), 130), "primary"),
             ],
             right=("Esc", "Back"),
@@ -1051,7 +1051,7 @@ class FileBrowserScreen(Screen):
             primary = ("↵", "Open folder", "primary")
         draw_footer(
             draw,
-            [("KJ", "choose"), ("Space", "pick"), ("U", "up")],
+            [("FX", "choose"), ("Space", "pick"), ("U", "up")],
             right=primary,
         )
 
@@ -1319,7 +1319,7 @@ class TransfersScreen(Screen):
                     self.app.toast("Transfer complete", "success")
             elif transfer.error:
                 self.app.toast(transfer.error, "error")
-        elif ch == "x" and rows:
+        elif ch == "k" and rows:
             transfer = rows[self.sel]
             if transfer.active:
                 peer = self.app.client.peer(transfer.peer_id)
@@ -1375,9 +1375,9 @@ class TransfersScreen(Screen):
             y = self.LIST_TOP + row * self.ROW_H
             self._draw_row(draw, transfer, y, self.scroll + row == self.sel)
 
-        items = [("KJ", "choose")]
+        items = [("FX", "choose")]
         if current.active and current.status != "waiting":
-            items.append(("X", ui.fit(f"Stop {current.peer_name}", ui.FONTS.get(8, True), 120), "danger"))
+            items.append(("K", ui.fit(f"Stop {current.peer_name}", ui.FONTS.get(8, True), 120), "danger"))
         elif current.status == "waiting":
             items.append(("↵", "Answer request", "primary"))
         else:
@@ -1494,7 +1494,7 @@ class ActivityScreen(Screen):
                 self.app.push(TextViewerScreen(self.app, "Message", item.peer, item.text))
             elif item.path:
                 self.app.toast(str(item.path), "info")
-        elif (ev.char or "").lower() == "c" and rows:
+        elif ev.ctrl and (ev.char or "").lower() == "c" and rows:
             # A message is usually wanted somewhere else, so copying it should
             # not need opening it first.
             item = rows[self.sel]
@@ -1554,7 +1554,7 @@ class ActivityScreen(Screen):
                 )
         draw_footer(
             draw,
-            [("KJ", "choose"), ("↵", "Open", "primary"), ("C", "Copy")],
+            [("FX", "choose"), ("↵", "Open", "primary"), ("^C", "Copy")],
             right=("Esc", "Back"),
         )
 
@@ -1570,7 +1570,7 @@ class TextViewerScreen(Screen):
     def on_key(self, ev: KeyEvent) -> None:
         if ev.name == "esc":
             self.app.pop()
-        elif (ev.char or "").lower() == "c":
+        elif ev.ctrl and (ev.char or "").lower() == "c":
             self.app.copy_text(self.text)
         elif ev.name in ("up", "down"):
             self.scroll = max(0, min(len(self.lines) - 1, self.scroll + (-1 if ev.name == "up" else 1)))
@@ -1598,9 +1598,9 @@ class TextViewerScreen(Screen):
                 ui.TEXT_FAINT,
                 anchor="rb",
             )
-        items = [("C", "Copy", "primary")]
+        items = [("^C", "Copy", "primary")]
         if len(self.lines) > 9:
-            items.insert(0, ("KJ", "scroll"))
+            items.insert(0, ("FX", "scroll"))
         draw_footer(draw, items, right=("Esc", "Back"))
 
 
@@ -1775,7 +1775,7 @@ class SettingsScreen(Screen):
         draw_footer(
             draw,
             [
-                ("KJ", "choose"),
+                ("FX", "choose"),
                 ("↵", ui.fit(rows[self.sel][5], ui.FONTS.get(8, True), 150), "primary"),
             ],
             right=("Esc", "Back"),
@@ -1887,7 +1887,7 @@ class PairScreen(Screen):
         )
         draw_footer(
             draw,
-            [("KJ", "choose"), ("↵", "Select", "primary")],
+            [("FX", "choose"), ("↵", "Select", "primary")],
             right=("Esc", "Back"),
         )
 
@@ -2012,7 +2012,7 @@ class RoomsScreen(Screen):
         )
         draw_footer(
             draw,
-            [("KJ", "choose"), ("↵", "Select", "primary")],
+            [("FX", "choose"), ("↵", "Select", "primary")],
             right=("Esc", "Back"),
         )
 
@@ -2024,14 +2024,14 @@ class RoomsScreen(Screen):
 
 class HelpScreen(Screen):
     LINES = [
-        ("Lists", "K and J move, no Fn · arrows work too"),
+        ("Move", "F X Z C — the arrows on the caps, no Fn"),
         ("Menu", "M or Tab — every action, with its key"),
-        ("Home", "Enter opens a device · T message · F files"),
+        ("Home", "Enter opens a device · S files · T message"),
         ("Go to", "P pair · R room · V transfers · A log"),
         ("Files", "Space picks · S sends · U up · H home"),
-        ("Messages", "C copies one · Ctrl+V pastes one in"),
+        ("Messages", "Ctrl+C copies · Ctrl+V pastes"),
+        ("Settings", "O opens it · the server lives there"),
         ("Anywhere", "Esc back · Ctrl+Q quit · F12 screenshot"),
-        ("Server", "Any PairDrop instance, in Settings"),
     ]
 
     def on_key(self, ev: KeyEvent) -> None:

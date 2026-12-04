@@ -366,7 +366,7 @@ def test_only_one_key_source_is_heard() -> None:
 
 
 def test_letters_stand_in_for_the_arrows() -> None:
-    """The board has no arrow keys, so K and J move outside a text field."""
+    """F X Z C carry the arrow legends, so they move outside a text field."""
     from carddrop.app import App
     from carddrop.config import Config
     from carddrop.screens import EditScreen, SettingsScreen
@@ -375,17 +375,40 @@ def test_letters_stand_in_for_the_arrows() -> None:
     settings = SettingsScreen(app)
     editing = EditScreen(app, "Display name", "Cardputer", lambda v: None)
 
-    def through(screen, char):
-        return app._as_navigation(KeyEvent(code=0, name=char, char=char), screen)
+    def through(screen, char, **kw):
+        return app._as_navigation(KeyEvent(code=0, name=char, char=char, **kw), screen)
 
-    assert through(settings, "k").name == "up"
-    assert through(settings, "j").name == "down"
-    assert through(settings, "J").name == "down"
+    assert through(settings, "f").name == "up"
+    assert through(settings, "x").name == "down"
+    assert through(settings, "z").name == "left"
+    assert through(settings, "c").name == "right"
+    assert through(settings, "F").name == "up"
     # A letter that moves must not also arrive as a letter.
-    assert through(settings, "k").char is None
-    # Anything else is left alone, and a text field keeps every letter.
+    assert through(settings, "f").char is None
+    # Anything else is left alone, a chord is left alone, and a text field
+    # keeps every letter it is given.
     assert through(settings, "s").name == "s"
-    assert through(editing, "k").name == "k" and through(editing, "k").char == "k"
+    assert through(settings, "c", ctrl=True).name == "c"
+    assert through(editing, "f").name == "f" and through(editing, "f").char == "f"
+
+
+def test_no_shortcut_sits_on_a_navigation_letter() -> None:
+    """Anything bound to F, X, Z or C outside a text field is unreachable."""
+    from carddrop.app import App
+    from carddrop.config import Config
+    from carddrop.screens import MenuScreen
+
+    app = App(Config(), headless=True, no_input=True)
+    taken = set(App.NAV_LETTERS)
+
+    menu_keys = [item[0].lower() for item in MenuScreen(app).items()]
+    assert not taken.intersection(menu_keys), menu_keys
+    assert len(set(menu_keys)) == len(menu_keys), "two tiles on one key"
+
+    # The screens dispatch on a lowercased char; none of the four may appear.
+    source = (ROOT / "carddrop" / "screens.py").read_text()
+    for letter in sorted(taken):
+        assert f'ch == "{letter}"' not in source, letter
 
 
 def test_clipboard_builds_a_set_call() -> None:
