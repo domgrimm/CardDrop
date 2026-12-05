@@ -76,7 +76,16 @@ On the hardware, captured from the panel itself:
 
 ## Install on the CardputerZero
 
-Clone it on the device, or build on a laptop and copy the tree across:
+Tagged releases also attach `carddrop_<version>_arm64.deb`; download it from
+the [Releases](https://github.com/domgrimm/CardDrop/releases) page and install
+it with:
+
+```sh
+sudo apt install ./carddrop_*_arm64.deb
+```
+
+To install from source, clone it on the device or build on a laptop and copy
+the tree across:
 
 ```sh
 git clone https://github.com/domgrimm/CardDrop.git
