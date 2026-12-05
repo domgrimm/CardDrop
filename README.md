@@ -79,7 +79,7 @@ git clone https://github.com/domgrimm/CardDrop.git
 cd CardDrop
 ```
 
-Install the three dependencies as the desktop user (`dom` on the Gh0st image):
+Install the three dependencies as the desktop user:
 
 ```sh
 python3 -m pip install --user --break-system-packages websockets pillow aiortc
