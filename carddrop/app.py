@@ -16,7 +16,7 @@ from . import __version__, ui
 from . import clipboard
 from .config import Config, normalize_server
 from .fb import Display, find_panel
-from .gh0st import ShellLink, connect_shell
+from .gh0st import ShellLink, connect_shell, remove_notice, write_notice
 from .input import InputReader, KeyDecoder, KeyEvent
 from .pairdrop import PairDropClient, Transfer
 from .screens import (
@@ -77,7 +77,7 @@ class App:
         self.room_state: dict = {}
         self.dirty = True
         self.stop_event = asyncio.Event()
-        self.key_queue: asyncio.Queue[KeyEvent] = asyncio.Queue()
+        self.key_queue: asyncio.Queue[Optional[KeyEvent]] = asyncio.Queue()
         self.input: Optional[InputReader] = None
         self.shell: Optional[ShellLink] = None
         #: True while the Gh0st shell has us in the background.
@@ -88,6 +88,7 @@ class App:
         self._last_render = 0.0
         self._activity_transfers: set[int] = set()
         self._last_status = "offline"
+        self._text_waiting = False
         self._demo = simulate
         self._loop: Optional[asyncio.AbstractEventLoop] = None
 
@@ -104,18 +105,22 @@ class App:
             transfer = data.get("transfer")
             if transfer is not None:
                 self.request_queue.append(transfer)
+                self._sync_notice()
                 self._show_next_request()
             return
         if name == "text":
             peer = data.get("peer")
             text = str(data.get("text", ""))
             name_ = getattr(peer, "display_name", "Device")
-            looking = isinstance(self.screen, ActivityScreen)
+            looking = isinstance(self.screen, ActivityScreen) and not self.paused
             self.add_activity("text", text, peer=name_, read=looking)
             if not looking:
                 self.unread += 1
             preview = plain_label(text).strip().replace("\n", " ")
             self.toast(f"{name_}: {preview[:46]}", "message")
+            if self.paused:
+                self._text_waiting = True
+                self._sync_text_notice()
             self.dirty = True
             return
         if name == "text_sent":
@@ -131,6 +136,8 @@ class App:
             return
         if name == "transfer":
             transfer = data.get("transfer")
+            if isinstance(transfer, Transfer) and transfer.direction == "receive":
+                self._sync_notice()
             self.dirty = True
             if isinstance(transfer, Transfer) and not transfer.active:
                 key = id(transfer)
@@ -208,6 +215,7 @@ class App:
             if item.kind == "text":
                 item.read = True
         self.unread = 0
+        remove_notice("text")
         self.dirty = True
 
     def toast(self, text: str, kind: str = "info", seconds: float = 3.5) -> None:
@@ -299,7 +307,7 @@ class App:
             self._show_next_request()
 
     def _show_next_request(self) -> None:
-        if self.modal is not None:
+        if self.modal is not None or self.paused:
             return
         while self.request_queue:
             transfer = self.request_queue.pop(0)
@@ -310,6 +318,49 @@ class App:
     def request_finished(self) -> None:
         self.dirty = True
         self._show_next_request()
+
+    def _sync_notice(self) -> None:
+        waiting = [t for t in self.request_queue if t.active and t.status == "waiting"]
+        on_screen = getattr(self.modal, "transfer", None) if isinstance(self.modal, IncomingRequestModal) else None
+        if on_screen is not None and on_screen.active and on_screen.status == "waiting":
+            waiting.insert(0, on_screen)
+        if not self.paused or not waiting:
+            remove_notice("request")
+            return
+        first = waiting[0]
+        count = len(first.files)
+        title = f"{first.peer_name} wants to send {count} file{'s' if count != 1 else ''}"
+        if len(waiting) > 1:
+            title = f"{len(waiting)} devices want to send files"
+        try:
+            write_notice(
+                "request",
+                title,
+                body="Open CardDrop to accept",
+                count=len(waiting),
+            )
+        except OSError as exc:
+            log.debug("cannot post notice: %s", exc)
+
+    def _sync_text_notice(self) -> None:
+        latest = next(
+            (a for a in reversed(self.activities) if a.kind == "text" and not a.read),
+            None,
+        )
+        if not self.paused or not self.unread or latest is None:
+            remove_notice("text")
+            return
+        title = f"{latest.peer}: {latest.text}" if latest.peer else latest.text
+        try:
+            write_notice(
+                "text",
+                title or "New message",
+                body="Open CardDrop to read",
+                tone="info",
+                count=self.unread,
+            )
+        except OSError as exc:
+            log.debug("cannot post text notice: %s", exc)
 
     def show_transfers(self) -> None:
         from .screens import TransfersScreen
@@ -348,6 +399,7 @@ class App:
 
     def quit(self) -> None:
         self.stop_event.set()
+        self.key_queue.put_nowait(None)
 
     def peers(self):
         peers = list(self.client.peers.values())
@@ -508,11 +560,32 @@ class App:
         """
         self.paused = True
         self._stop_input()
+        self._sync_notice()
+        self._sync_text_notice()
+        if self.unread:
+            self._text_waiting = True
 
     def _on_shell_resume(self) -> None:
         self.paused = False
         self._start_input()
+        self._sync_notice()
+        self._sync_text_notice()
+        modal = self.modal
+        if isinstance(modal, IncomingRequestModal) and not (
+            modal.transfer.active and modal.transfer.status == "waiting"
+        ):
+            # It expired or was answered while we were in the background.
+            self.close_modal()
+        else:
+            self._show_next_request()
+        if self._text_waiting:
+            self._text_waiting = False
+            if isinstance(self.screen, ActivityScreen):
+                self.mark_read()
+            else:
+                self.show_activity()
         self.dirty = True
+        self.key_queue.put_nowait(None)  # wake the loop out of its background wait
 
     # --------------------------------------------------------------- lifecycle
 
@@ -521,9 +594,12 @@ class App:
         loop = self._loop
         for sig in (signal.SIGINT, signal.SIGTERM):
             try:
-                loop.add_signal_handler(sig, self.stop_event.set)
+                loop.add_signal_handler(sig, self.quit)
             except (NotImplementedError, RuntimeError):
                 pass
+
+        remove_notice("request")
+        remove_notice("text")
 
         if not self.headless:
             self.render()
@@ -543,10 +619,15 @@ class App:
 
         try:
             while not self.stop_event.is_set():
-                try:
-                    ev = await asyncio.wait_for(self.key_queue.get(), 0.12)
-                except asyncio.TimeoutError:
-                    ev = None
+                if self.paused:
+                    # Nothing draws or reads keys in the background, so wait for
+                    # a resume or stop sentinel instead of polling.
+                    ev = await self.key_queue.get()
+                else:
+                    try:
+                        ev = await asyncio.wait_for(self.key_queue.get(), 0.12)
+                    except asyncio.TimeoutError:
+                        ev = None
                 if ev is not None:
                     self.handle_key(ev)
                 now = time.monotonic()
@@ -557,7 +638,7 @@ class App:
                     or self.client.pair_code
                 )
                 if self.paused:
-                    # Frozen in the background: the panel is not ours to draw on.
+                    # The panel is the shell's; network work and notices go on.
                     continue
                 if self.dirty or (ticking and now - self._last_render > 0.22):
                     if not self.headless:
@@ -565,6 +646,8 @@ class App:
                     else:
                         self.dirty = False
         finally:
+            remove_notice("request")
+            remove_notice("text")
             self._stop_input()
             if self.shell is not None:
                 try:

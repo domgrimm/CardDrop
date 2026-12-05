@@ -245,6 +245,110 @@ def test_keyboard_device_follows_the_launcher() -> None:
                 os.environ[key] = value
 
 
+def test_gh0st_notice_is_written_atomically() -> None:
+    from carddrop import gh0st
+
+    saved = os.environ.get("XDG_STATE_HOME")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            os.environ["XDG_STATE_HOME"] = tmp
+            gh0st.write_notice("req uest", "Blue Fox\nwants to send 2 files", body="x" * 200, count=2)
+            directory = Path(tmp) / "gh0st" / "notify"
+            # Tag is safe, one notice per app, and no hidden temp file is left.
+            assert [p.name for p in directory.iterdir()] == ["carddrop.req-uest"]
+            lines = (directory / "carddrop.req-uest").read_text().splitlines()
+            assert "title=Blue Fox wants to send 2 files" in lines
+            assert any(line.startswith("body=") and line.endswith("…") for line in lines)
+            assert "tone=warning" in lines and "open=carddrop" in lines and "count=2" in lines
+            assert any(line.startswith("time=") for line in lines)
+            gh0st.remove_notice("req uest")
+            gh0st.remove_notice("req uest")
+            assert not list(directory.iterdir())
+        finally:
+            if saved is None:
+                os.environ.pop("XDG_STATE_HOME", None)
+            else:
+                os.environ["XDG_STATE_HOME"] = saved
+
+
+def test_background_request_posts_and_resume_clears_a_notice() -> None:
+    from carddrop.app import App
+
+    saved = os.environ.get("XDG_STATE_HOME")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            os.environ["XDG_STATE_HOME"] = tmp
+            app = App(Config(), headless=True, no_input=True)
+            app.paused = True
+            app.on_event(
+                "request",
+                transfer=Transfer(
+                    peer_id="p1",
+                    peer_name="Blue Fox",
+                    direction="receive",
+                    files=[FileMeta("photo.jpg", 1000, "image/jpeg")],
+                    total=1000,
+                    status="waiting",
+                ),
+            )
+            app.on_event(
+                "request",
+                transfer=Transfer(
+                    peer_id="p2",
+                    peer_name="Green Otter",
+                    direction="receive",
+                    files=[FileMeta("notes.txt", 10)],
+                    total=10,
+                    status="waiting",
+                ),
+            )
+            note = Path(tmp) / "gh0st" / "notify" / "carddrop.request"
+            text = note.read_text()
+            assert "title=2 devices want to send files" in text
+            assert "count=2" in text
+            app._on_shell_resume()
+            assert not note.exists()
+        finally:
+            if saved is None:
+                os.environ.pop("XDG_STATE_HOME", None)
+            else:
+                os.environ["XDG_STATE_HOME"] = saved
+
+
+def test_background_text_posts_a_notice_and_resume_opens_activity() -> None:
+    from types import SimpleNamespace
+
+    from carddrop.app import App
+    from carddrop.screens import ActivityScreen
+
+    saved = os.environ.get("XDG_STATE_HOME")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            os.environ["XDG_STATE_HOME"] = tmp
+            app = App(Config(), headless=True, no_input=True)
+            app.paused = True
+            app.on_event(
+                "text",
+                peer=SimpleNamespace(display_name="Blue Fox"),
+                text="Meet me at six",
+            )
+            note = Path(tmp) / "gh0st" / "notify" / "carddrop.text"
+            text = note.read_text()
+            assert "title=Blue Fox: Meet me at six" in text
+            assert "body=Open CardDrop to read" in text
+            assert "tone=info" in text and "count=1" in text
+            assert app.unread == 1
+            app._on_shell_resume()
+            assert isinstance(app.screen, ActivityScreen)
+            assert app.unread == 0
+            assert not note.exists()
+        finally:
+            if saved is None:
+                os.environ.pop("XDG_STATE_HOME", None)
+            else:
+                os.environ["XDG_STATE_HOME"] = saved
+
+
 def test_shell_link_speaks_the_gh0st_protocol() -> None:
     import socket
 

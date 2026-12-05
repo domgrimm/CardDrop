@@ -18,10 +18,16 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import socket
+import time
+from pathlib import Path
 from typing import Callable, Optional
 
 log = logging.getLogger("carddrop.gh0st")
+
+#: The desktop file stem; notices are named ``carddrop.<tag>``.
+APP_ID = "carddrop"
 
 #: The protocol version this client speaks.
 PROTOCOL = "5"
@@ -33,6 +39,57 @@ MAX_PACKET = 8192
 def _one_line(text: str, limit: int) -> str:
     flat = " ".join(text.split())
     return flat[: limit - 1] + "…" if len(flat) > limit else flat
+
+
+def notice_dir() -> Path:
+    """Where Gh0st reads app notices, as the shell documents it."""
+    state = os.environ.get("XDG_STATE_HOME", "").strip()
+    return (Path(state) if state else Path.home() / ".local" / "state") / "gh0st" / "notify"
+
+
+def _notice_tag(text: str) -> str:
+    tag = re.sub(r"[^a-z0-9_-]+", "-", text.lower()).strip("-")[:64]
+    return tag or "notice"
+
+
+def write_notice(
+    tag: str,
+    title: str,
+    body: str = "",
+    tone: str = "warning",
+    count: Optional[int] = None,
+) -> None:
+    """Post or replace ``carddrop.<tag>``; Enter on it opens CardDrop.
+
+    Write hidden then rename, so the shell never reads half a notice.
+    Raises ``OSError``: a notice is a nicety, so the app decides to ignore it.
+    """
+    name = f"{APP_ID}.{_notice_tag(tag)}"
+    lines = [
+        f"title={_one_line(title, 60)}",
+        *([f"body={_one_line(body, 120)}"] if body else []),
+        f"tone={tone}",
+        f"time={int(time.time())}",
+        f"open={APP_ID}",
+        *([f"count={count}"] if count is not None else []),
+    ]
+    directory = notice_dir()
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = directory / f".{name}"
+    tmp.write_text("\n".join(lines) + "\n", "utf-8")
+    try:
+        tmp.chmod(0o600)
+    except OSError:
+        pass
+    tmp.replace(directory / name)
+
+
+def remove_notice(tag: str) -> None:
+    """Clear ``carddrop.<tag>`` if it is there."""
+    try:
+        (notice_dir() / f"{APP_ID}.{_notice_tag(tag)}").unlink()
+    except OSError:
+        pass
 
 
 class ShellLink:

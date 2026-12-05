@@ -62,8 +62,10 @@ On the hardware, captured from the panel itself:
   face OpenCard uses on this panel, instead of a TrueType outline the LCD
   smears
 - **A good citizen on Gh0st OS.** It speaks the shell link, so the shell
-  forwards key presses while it holds the keyboard, and the app lets go of what
-  it holds the moment it is sent to the back
+  forwards key presses while it holds the keyboard. It runs behind other apps,
+  keeps the connection alive and posts a notification when a transfer request
+  or message arrives, and it lets go of the keyboard and panel the moment it is
+  sent to the back
 
 ## Requirements
 
@@ -117,7 +119,7 @@ so run it on the device, or on any Debian machine:
 
 ```sh
 sh tools/make_deb.sh
-sudo apt install ./dist/carddrop_1.2.0_arm64.deb
+sudo apt install ./dist/carddrop_1.3.0_arm64.deb
 ```
 
 The package declares `python3-websockets`, `python3-pil` and `python3-aiortc`.
@@ -182,6 +184,7 @@ with no map to read.
   "display_name": "Cardputer",
   "download_dir": "/home/dom/Downloads/CardDrop",
   "auto_accept_paired": false,
+  "show_thumbnails": true,
   "room_secrets": ["..."]
 }
 ```
@@ -189,7 +192,22 @@ with no map to read.
 `room_secrets` are 256-character pairing secrets; treat them like credentials.
 Received files go to `download_dir`, created on demand. Transfer requests from
 unpaired devices always ask first; turn on auto-accept only for paired devices
-you trust.
+you trust. `show_thumbnails` toggles the preview on incoming image requests.
+
+### Gh0st OS background and notifications
+
+CardDrop's desktop entry asks Gh0st to let it run in the background
+(`X-Gh0st-Background=true`). Behind another app it stops drawing and releases
+the keyboard, but the PairDrop connection stays up. A file request or text
+message posts a notice under `~/.local/state/gh0st/notify`:
+
+- the notice opens CardDrop, and a text notice lands on the Activity screen;
+- paired-device auto-accept continues downloading in the background;
+- notices clear when the app is opened or the request or message is handled.
+
+Gh0st's **Settings → Apps** can turn background running off for CardDrop; the
+app is then frozen when another app comes forward, so nothing arrives until it
+is opened again.
 
 ### Custom / self-hosted PairDrop
 
@@ -222,7 +240,7 @@ carddrop/
 ├── input.py     evdev keyboard, the launcher's keymap, key repeat
 ├── font.py      the 5x7 pixel face, in a 6x8 cell
 ├── qr.py        a QR encoder: byte mode, level L, versions 1-6
-├── gh0st.py     the Gh0st shell link (hello, pause/resume, keys)
+├── gh0st.py     the Gh0st shell link (hello, pause/resume, keys) and notices
 ├── clipboard.py the shared clipboard, over session D-Bus
 ├── ui.py        theme, text, drawing helpers
 ├── screens.py   home, menu, peer sheet, text, file browser, prompts,
@@ -248,7 +266,7 @@ and the D-Bus calls are all plain Python in the tree.
 ## Tests
 
 ```sh
-python3 tests/test_core.py       # config, keymap, QR, RGB565, text, shell link
+python3 tests/test_core.py       # config, keymap, QR, RGB565, text, shell link, notices
 python3 tests/e2e_pairdrop.py    # two clients: WebRTC, multi-file, text, pairing, rooms
 python3 tests/custom_server.py http://127.0.0.1:3010   # Settings → live reconnect
 python3 tools/render_demo.py     # every screen, to docs/screenshots/
@@ -276,8 +294,9 @@ Screenshots land in `~/carddrop-shots/`.
 
 - PairDrop's optional WebSocket fallback (for browsers without WebRTC) is not
   implemented; the client always uses WebRTC.
-- No received-image preview. The activity log opens long text in a scrollable
-  viewer, and `Ctrl+C` copies it to the shared clipboard.
+- No full image viewer. An incoming image request shows a thumbnail; received
+  images stay files on disk, and the activity log opens long text in a
+  scrollable viewer. `Ctrl+C` copies text to the shared clipboard.
 - The pixel font covers ASCII and about two dozen symbols. A message in a
   script it has no glyph for shows boxes; accented Latin falls back to the base
   letter, so "café" draws as "cafe".
