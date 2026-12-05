@@ -76,16 +76,28 @@ On the hardware, captured from the panel itself:
 
 ## Install on the CardputerZero
 
-Tagged releases also attach `carddrop_<version>_arm64.deb`; download it from
-the [Releases](https://github.com/domgrimm/CardDrop/releases) page and install
-it with:
+### Install the release package (recommended)
+
+Download `carddrop_<version>_arm64.deb` from the
+[latest release](https://github.com/domgrimm/CardDrop/releases/latest), then
+install it:
 
 ```sh
+cd ~/Downloads
 sudo apt install ./carddrop_*_arm64.deb
 ```
 
-To install from source, clone it on the device or build on a laptop and copy
-the tree across:
+`apt` installs the Python dependencies and the package adds the launcher entry,
+so there is no pip step. CardDrop then appears in the launcher. If it does not
+show up at once:
+
+```sh
+systemctl --user restart gh0st.service
+```
+
+### Install from source
+
+Clone it on the device, or build on a laptop and copy the tree across:
 
 ```sh
 git clone https://github.com/domgrimm/CardDrop.git
@@ -114,14 +126,10 @@ sudo ./install.sh
 That puts the package under `/usr/share/APPLaunch/share/carddrop`, the wrapper
 in `/usr/share/APPLaunch/bin/carddrop`, the icon in
 `/usr/share/APPLaunch/share/images` and the desktop entry in
-`/usr/share/APPLaunch/applications`. CardDrop then appears in the launcher. If
-it does not show up at once:
+`/usr/share/APPLaunch/applications`. Restart `gh0st.service` if the launcher
+does not pick it up.
 
-```sh
-systemctl --user restart gh0st.service
-```
-
-### Or build a package
+### Build a package
 
 `tools/make_deb.sh` builds an arm64 `.deb` into `dist/`. It needs `dpkg-deb`,
 so run it on the device, or on any Debian machine:
@@ -132,8 +140,8 @@ sudo apt install ./dist/carddrop_1.3.0_arm64.deb
 ```
 
 The package declares `python3-websockets`, `python3-pil` and `python3-aiortc`.
-Where those came from pip rather than apt — which is the case on the stock
-Gh0st image — `install.sh` above is the path that works.
+`apt` installs those automatically when the Debian repositories are available.
+If they are not, use the source install above and pip.
 
 ### Running it straight from the tree
 
