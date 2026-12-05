@@ -48,10 +48,12 @@ On the hardware, captured from the panel itself:
 - **Text messages** with a compose screen and an activity log, `Ctrl+C` to put
   a received message on the clipboard every app on the device shares, and
   `Ctrl+V` to paste into a message or a settings field
-- **Display names**, custom server, download folder and auto-accept in Settings
+- **Display names**, custom server, download folder, auto-accept and image
+  previews in Settings
 - **Reconnect** with backoff and responsive signaling keepalive
 - **TURN/STUN** support from the server's `rtc-config`
-- **Image thumbnails** in outgoing requests, for PairDrop's browser preview
+- **Image thumbnails** on outgoing requests for PairDrop's browser preview,
+  and the same preview on incoming image requests
 - **Built for the keyboard it has.** `F` `X` `Z` `C` move the selection without
   the Fn chord the arrows need, symbols come from the launcher's own keymap,
   and the key bar names the action rather than the key — "Send to Blue Fox",

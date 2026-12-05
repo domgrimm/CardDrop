@@ -78,6 +78,22 @@ def test_config() -> None:
         assert (Path(tmp) / "config.json").exists()
 
 
+def test_incoming_thumbnail_is_decoded_safely() -> None:
+    import base64
+    import io
+
+    from carddrop.screens import IncomingRequestModal
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (100, 50), (200, 30, 40)).save(buffer, "PNG")
+    url = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+    thumb = IncomingRequestModal._thumbnail(url)
+    assert thumb is not None and thumb.width <= 52 and thumb.height <= 52
+    assert IncomingRequestModal._thumbnail("https://example.com/x.png") is None
+    assert IncomingRequestModal._thumbnail("data:image/png;base64,not base64!") is None
+    assert IncomingRequestModal._thumbnail("data:image/png;base64," + "A" * 300_001) is None
+
+
 def test_server_normalization() -> None:
     assert normalize_server("pairdrop.net/") == "https://pairdrop.net"
     assert normalize_server("drop.example.com/pairdrop") == "https://drop.example.com/pairdrop"

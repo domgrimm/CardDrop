@@ -130,6 +130,7 @@ class Transfer:
     file_event: asyncio.Event = field(default_factory=asyncio.Event)
     accepted: bool = False
     received_paths: list[Path] = field(default_factory=list)
+    thumbnail_data_url: str = ""
 
     @property
     def progress(self) -> float:
@@ -696,6 +697,7 @@ class PeerConnection:
                 return
         except OSError:
             pass
+        thumbnail = data.get("thumbnailDataUrl")
         transfer = Transfer(
             peer_id=self.info.id,
             peer_name=self.info.display_name,
@@ -703,6 +705,7 @@ class PeerConnection:
             files=files,
             total=total,
             status="waiting",
+            thumbnail_data_url=thumbnail if isinstance(thumbnail, str) and len(thumbnail) <= 300_000 else "",
         )
         self.incoming = transfer
         self.client.transfers[self.info.id] = transfer

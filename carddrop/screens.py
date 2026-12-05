@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import io
 import shutil
 import time
 from pathlib import Path
@@ -1125,6 +1127,21 @@ class IncomingRequestModal(Screen):
     def __init__(self, app: "App", transfer: Transfer) -> None:
         super().__init__(app)
         self.transfer = transfer
+        self.thumb = self._thumbnail(transfer.thumbnail_data_url) if app.config.show_thumbnails else None
+
+    @staticmethod
+    def _thumbnail(data_url: str) -> Optional[Image.Image]:
+        if not data_url.startswith("data:image/") or len(data_url) > 300_000:
+            return None
+        try:
+            raw = base64.b64decode(data_url.split(",", 1)[1], validate=True)
+            with Image.open(io.BytesIO(raw)) as image:
+                if image.width * image.height > 40_000_000:  # inbound data is untrusted
+                    return None
+                image.thumbnail((52, 52))
+                return image.convert("RGB")
+        except Exception:
+            return None
 
     def _answer(self, accepted: bool) -> None:
         self.app.client.respond_to_request(self.transfer.peer_id, accepted)
@@ -1182,22 +1199,34 @@ class IncomingRequestModal(Screen):
 
         shown = transfer.files[:3] if count <= 3 else transfer.files[:2]
         panel_h = 6 + 13 * (len(shown) + (0 if count <= 3 else 1))
+        if self.thumb:
+            panel_h = max(panel_h, 58)
         ui.rounded(draw, (14, 40, W - 14, 40 + panel_h), 5, fill=(15, 21, 28))
+        if self.thumb:
+            left = 80
+            img.paste(
+                self.thumb,
+                (20 + (52 - self.thumb.width) // 2, 44 + (52 - self.thumb.height) // 2),
+            )
+            draw.rectangle((19, 43, 72, 96), outline=ui.ACCENT_DARK)
+        else:
+            left = 34
         y = 43
         for meta in shown:
-            ui.file_icon(draw, 20, y + 1, ui.TEXT_DIM)
+            if not self.thumb:
+                ui.file_icon(draw, 20, y + 1, ui.TEXT_DIM)
             text = human_size(meta.size)
             ui.draw_text(draw, (W - 20, y), text, ui.FONTS.get(7), ui.TEXT_DIM, anchor="ra")
             ui.draw_text(
                 draw,
-                (34, y),
-                ui.fit(meta.name, ui.FONTS.get(8), W - 60 - ui.measure(text, ui.FONTS.get(7))),
+                (left, y),
+                ui.fit(meta.name, ui.FONTS.get(8), W - 20 - left - ui.measure(text, ui.FONTS.get(7)) - 6),
                 ui.FONTS.get(8),
                 ui.TEXT,
             )
             y += 13
         if count > 3:
-            ui.draw_text(draw, (34, y), f"and {count - 2} more", ui.FONTS.get(8), ui.TEXT_DIM)
+            ui.draw_text(draw, (left, y), f"and {count - 2} more", ui.FONTS.get(8), ui.TEXT_DIM)
 
         dest_y = 40 + panel_h + 6
         folder = self.app.config.downloads
@@ -1609,6 +1638,7 @@ class SettingsScreen(Screen):
         cfg = self.app.config
         secrets = len(cfg.room_secrets)
         auto = cfg.auto_accept_paired
+        previews = cfg.show_thumbnails
         return [
             ("You", "Display name", cfg.display_name, self._edit_name, "text", "Change your name"),
             (
@@ -1627,6 +1657,14 @@ class SettingsScreen(Screen):
                 self._edit_dir,
                 "path",
                 "Change the folder",
+            ),
+            (
+                "This device",
+                "Image previews",
+                previews,
+                self._toggle_previews,
+                "toggle",
+                "Turn previews " + ("off" if previews else "on"),
             ),
             (
                 "This device",
@@ -1689,6 +1727,14 @@ class SettingsScreen(Screen):
         self.app.config.save()
         self.app.toast(
             "Auto-accept paired devices " + ("on" if self.app.config.auto_accept_paired else "off"),
+            "success",
+        )
+
+    def _toggle_previews(self) -> None:
+        self.app.config.show_thumbnails = not self.app.config.show_thumbnails
+        self.app.config.save()
+        self.app.toast(
+            "Image previews " + ("on" if self.app.config.show_thumbnails else "off"),
             "success",
         )
 

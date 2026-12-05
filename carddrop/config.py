@@ -41,6 +41,7 @@ class Config:
     display_name: str = ""
     download_dir: str = str(Path.home() / "Downloads" / "CardDrop")
     auto_accept_paired: bool = False
+    show_thumbnails: bool = True
     room_secrets: list[str] = field(default_factory=list)
 
     path: Path = field(default_factory=lambda: _config_home() / "carddrop" / "config.json")
@@ -84,6 +85,7 @@ class Config:
             "display_name": self.display_name,
             "download_dir": self.download_dir,
             "auto_accept_paired": self.auto_accept_paired,
+            "show_thumbnails": self.show_thumbnails,
             "room_secrets": self.room_secrets,
         }
         tmp = self.path.with_suffix(".tmp")
